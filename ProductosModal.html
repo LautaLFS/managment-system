@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= include('Styles'); ?>
+    <style>
+      /* Ajustes SOLO para el modal de Productos */
+      body.fp-prod .fp-btn{
+        min-height:44px;
+        padding:12px 16px;
+        border-radius:14px;
+        box-shadow:none;
+      }
+      body.fp-prod .fp-btn{
+        background:#f1f5f9;           /* pastel gris */
+        border-color:#cbd5e1;
+        color:#0f172a;
+      }
+      body.fp-prod .fp-btn:hover{ filter:brightness(0.98); border-color:#94a3b8; }
+
+      body.fp-prod .fp-btn-primary{
+        background:#dbeafe;           /* pastel azul */
+        border-color:#93c5fd;
+        color:#1d4ed8;
+      }
+      body.fp-prod .fp-btn-primary:hover{ filter:brightness(0.98); }
+
+      body.fp-prod .fp-btn-danger{
+        background:#fee2e2;           /* pastel rojo */
+        border-color:#fecaca;
+        color:#991b1b;
+      }
+      body.fp-prod .fp-btn-danger:hover{ filter:brightness(0.98); }
+
+      /* Botones consistentes dentro de la tabla */
+      body.fp-prod .fp-table .fp-btn{ min-width:110px; }
+      body.fp-prod .fp-header .fp-btn{ min-width:120px; }
+    </style>
+  </head>
+  <body class="fp-prod">
+    <!-- Fallback visible incluso si falla CSS/JS -->
+    <div id="fpFallback" style="padding:12px; font-family:Arial, sans-serif; color:#0f172a;">
+      Cargando productos…
+    </div>
+    <div class="fp-wrap">
+      <div class="fp-header">
+        <div>
+          <div class="fp-title">Productos</div>
+          <div class="fp-subtitle">Cambia o modifica tus productos</div>
+        </div>
+        <div class="fp-row">
+          <button class="fp-btn fp-btn-primary" id="btnNuevo" type="button" onclick="nuevo()">Nuevo</button>
+          <button class="fp-btn" id="btnRefrescar" type="button" onclick="cargar()">Refrescar</button>
+        </div>
+      </div>
+
+      <div class="fp-card" id="viewList">
+        <table class="fp-table" id="tbl">
+          <thead>
+            <tr>
+              <th>Nombre</th>
+              <th>Especial</th>
+              <th>Mayorista</th>
+              <th>Minorista</th>
+              <th>Stock</th>
+              <th style="width:260px; text-align:right">Acciones</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="fp-card" id="viewEdit" style="display:none">
+        <div class="fp-grid">
+          <div class="fp-col">
+            <label>Nombre</label>
+            <input id="Nombre" type="text" autocomplete="off" oninput="sanitizeNombreInput_(this); updateGuardarState_()" />
+            <div class="fp-help" id="nombreDupWarn" style="display:none; color:#b91c1c; margin-top:6px">
+              Ya existe un producto con ese nombre.
+            </div>
+          </div>
+        </div>
+        <div class="fp-grid" style="grid-template-columns: 1fr 1fr 1fr;">
+          <div class="fp-col">
+            <label>Precio especial</label>
+            <input id="PrecioEspecial" type="number" step="0.01" min="0" onkeydown="blockNegativeKey_(event)" oninput="sanitizeNonNegativeNumber_(this); updateGuardarState_()" />
+          </div>
+          <div class="fp-col">
+            <label>Precio mayorista</label>
+            <input id="PrecioMayorista" type="number" step="0.01" min="0" onkeydown="blockNegativeKey_(event)" oninput="sanitizeNonNegativeNumber_(this); updateGuardarState_()" />
+          </div>
+          <div class="fp-col">
+            <label>Precio minorista</label>
+            <input id="PrecioMinorista" type="number" step="0.01" min="0" onkeydown="blockNegativeKey_(event)" oninput="sanitizeNonNegativeNumber_(this); updateGuardarState_()" />
+          </div>
+        </div>
+        <div class="fp-grid" style="grid-template-columns: 1fr;">
+          <div class="fp-col">
+            <label>Stock (Kg)</label>
+            <input id="Stock" type="text" inputmode="decimal" autocomplete="off" oninput="sanitizeKgInput_(this); updateGuardarState_()" placeholder="Ej: 0.00" />
+          </div>
+        </div>
+
+        <div class="fp-actions">
+          <button class="fp-btn" type="button" onclick="cancelar()">Volver</button>
+          <button class="fp-btn fp-btn-danger" type="button" id="btnEliminar" onclick="eliminarActual()" style="display:none">Eliminar</button>
+          <button class="fp-btn fp-btn-primary" type="button" id="btnGuardar" onclick="guardar()" disabled>Guardar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="fp-overlay" id="fpOverlay"><div class="fp-loader"></div></div>
+    <div class="fp-toast" id="fpToast"><div class="t">Avícola Baccaro</div><div class="m"></div></div>
+
+    <?!= include('ClientUtils'); ?>
+    <script>
+      // Si hay un error JS, lo mostramos en pantalla (para evitar “pantalla blanca”).
+      window.addEventListener('error', function(ev){
+        try{
+          const msg = (ev && ev.message) ? ev.message : 'Error inesperado';
+          const el = document.getElementById('fpFallback');
+          if(el) el.textContent = 'Error en Productos: ' + msg;
+          if(typeof showStatus === 'function') showStatus('Error: ' + msg, 'bad');
+        }catch(e){}
+      });
+
+      let LIST = [];
+      let EDIT_ID = null;
+
+      function byId(id){ return document.getElementById(id); }
+
+      function showList(){
+        byId('viewList').style.display = '';
+        byId('viewEdit').style.display = 'none';
+        updateHeaderButtons_();
+      }
+      function showEdit(){
+        byId('viewList').style.display = 'none';
+        byId('viewEdit').style.display = '';
+        updateHeaderButtons_();
+        updateGuardarState_();
+      }
+
+      function updateHeaderButtons_(){
+        const btnNuevo = byId('btnNuevo');
+        if(!btnNuevo) return;
+        // Requisito: ocultar "Nuevo" mientras se está creando un producto (EDIT_ID === null en vista de edición)
+        const creatingNew = (byId('viewEdit').style.display !== 'none') && (EDIT_ID === null);
+        btnNuevo.style.display = creatingNew ? 'none' : '';
+      }
+
+      function cargar(){
+        setLoading(true);
+        runGs('listProductos', [], function(res){
+          setLoading(false);
+          LIST = res.data || [];
+          render();
+          const fb = document.getElementById('fpFallback');
+          if(fb) fb.style.display = 'none';
+        }, function(){ setLoading(false); });
+      }
+
+      function render(){
+        const tb = byId('tbl').querySelector('tbody');
+        tb.innerHTML = '';
+        LIST.forEach(p => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>${escapeHtml(p.Nombre || '')}</td>
+            <td>${formatCurrency(p.PrecioEspecial ?? p.PrecioUnitario ?? 0)}</td>
+            <td>${formatCurrency(p.PrecioMayorista ?? p.PrecioUnitario ?? 0)}</td>
+            <td>${formatCurrency(p.PrecioMinorista ?? p.PrecioUnitario ?? 0)}</td>
+            <td>${formatKg_(p.Stock || 0)}</td>
+            <td style="text-align:right">
+              <div class="fp-row" style="gap:8px; justify-content:flex-end">
+                <button class="fp-btn fp-btn-primary" type="button" onclick="editar('${p.ID}')">Editar</button>
+                <button class="fp-btn fp-btn-danger" type="button" onclick="borrar('${p.ID}')">Eliminar</button>
+              </div>
+            </td>
+          `;
+          tb.appendChild(tr);
+        });
+      }
+
+      function escapeHtml(s){
+        return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
+      }
+
+      function formatKg_(n){
+        const x = Number(n || 0);
+        if(!Number.isFinite(x)) return '0.00';
+        return x.toFixed(2);
+      }
+
+      function sanitizeNombreInput_(el){
+        if(!el) return;
+        // Quitar espacios al principio mientras escribe
+        el.value = String(el.value || '').replace(/^\s+/, '');
+      }
+
+      function sanitizeKgInput_(el){
+        if(!el) return;
+        let s = String(el.value ?? '');
+        s = s.replace(/,/g, '.').replace(/[^\d.]/g, '');
+        const parts = s.split('.');
+        if(parts.length > 2) s = parts[0] + '.' + parts.slice(1).join('');
+        const p = s.split('.');
+        if(p.length === 2) s = p[0] + '.' + p[1].slice(0, 3);
+        el.value = s;
+      }
+
+      function sanitizeNonNegativeNumber_(el){
+        if(!el) return;
+        let s = String(el.value || '');
+        // Nunca permitir signo "-" (ni escrito ni pegado)
+        if(s.includes('-')) s = s.replace(/-/g, '');
+        // Si quedó algo tipo ".", lo dejamos (el browser lo normaliza); si queda vacío, ok.
+        el.value = s;
+        const n = Number(s);
+        if(Number.isFinite(n) && n < 0) el.value = '0';
+      }
+
+      function blockNegativeKey_(ev){
+        try{
+          const k = ev && (ev.key || ev.code) || '';
+          if(k === '-' || k === 'Minus' || k === 'NumpadSubtract'){
+            ev.preventDefault();
+            return false;
+          }
+        }catch(e){}
+      }
+
+      function normalizeNombre_(s){
+        const x = String(s || '').trim(); // además de trimStart, limpiamos extremos al guardar
+        if(!x) return '';
+        return x.charAt(0).toUpperCase() + x.slice(1);
+      }
+
+      function nombreKey_(s){
+        return String(s || '')
+          .trim()
+          .replace(/\s+/g, ' ')
+          .toLowerCase();
+      }
+
+      function isNombreDuplicado_(){
+        // Se valida especialmente para "Nuevo", pero también evitamos duplicados al editar
+        const key = nombreKey_(byId('Nombre') && byId('Nombre').value);
+        if(!key) return false;
+        return (LIST || []).some(p => {
+          if(!p) return false;
+          // Si estamos editando, permitimos el mismo registro
+          if(EDIT_ID && String(p.ID) === String(EDIT_ID)) return false;
+          return nombreKey_(p.Nombre) === key;
+        });
+      }
+
+      function updateNombreDupUi_(){
+        const w = byId('nombreDupWarn');
+        if(!w) return;
+        const dup = isNombreDuplicado_();
+        w.style.display = dup ? '' : 'none';
+      }
+
+      function getStockKg_(){
+        const v = String(byId('Stock') && byId('Stock').value || '').trim();
+        if(v === '') return null;
+        const n = Number(String(v).replace(/,/g,'.'));
+        if(!Number.isFinite(n) || n < 0) return null;
+        return n;
+      }
+
+      function getPrecioField_(id){
+        const v = String(byId(id) && byId(id).value || '').trim();
+        if(v === '') return null;
+        const n = Number(v);
+        if(!Number.isFinite(n) || n < 0) return null;
+        return n;
+      }
+
+      function updateGuardarState_(){
+        const btn = byId('btnGuardar');
+        if(!btn) return;
+        const nombre = String(byId('Nombre') && byId('Nombre').value || '').trim();
+        const pe = getPrecioField_('PrecioEspecial');
+        const pma = getPrecioField_('PrecioMayorista');
+        const pmi = getPrecioField_('PrecioMinorista');
+        const stock = getStockKg_();
+        const dup = isNombreDuplicado_();
+        updateNombreDupUi_();
+        // Requisito mínimo: nombre + stock + al menos 1 precio cargado
+        const hasAnyPrice = (pe !== null) || (pma !== null) || (pmi !== null);
+        const ok = !!nombre && hasAnyPrice && (stock !== null) && !dup;
+        btn.disabled = !ok;
+      }
+
+      function nuevo(){
+        EDIT_ID = null;
+        byId('Nombre').value = '';
+        byId('PrecioEspecial').value = '';
+        byId('PrecioMayorista').value = '';
+        byId('PrecioMinorista').value = '';
+        byId('Stock').value = '';
+        byId('btnEliminar').style.display = 'none';
+        showEdit();
+        updateGuardarState_();
+      }
+
+      function editar(id){
+        const p = LIST.find(x => x.ID === id);
+        if(!p){ showStatus('Producto no encontrado', 'bad'); return; }
+        EDIT_ID = id;
+        byId('Nombre').value = normalizeNombre_(p.Nombre || '');
+        const pe = (p.PrecioEspecial ?? p.PrecioUnitario ?? 0);
+        const pma = (p.PrecioMayorista ?? p.PrecioUnitario ?? 0);
+        const pmi = (p.PrecioMinorista ?? p.PrecioUnitario ?? 0);
+        byId('PrecioEspecial').value = String(Math.max(0, Number(pe || 0)));
+        byId('PrecioMayorista').value = String(Math.max(0, Number(pma || 0)));
+        byId('PrecioMinorista').value = String(Math.max(0, Number(pmi || 0)));
+        byId('Stock').value = String(Math.max(0, Number(p.Stock || 0)));
+        byId('btnEliminar').style.display = '';
+        showEdit();
+        updateGuardarState_();
+      }
+
+      function cancelar(){
+        showList();
+      }
+
+      function borrar(id){
+        if(!confirm('¿Eliminar este producto?')) return;
+        setLoading(true);
+        runGs('deleteProducto', [id], function(){
+          setLoading(false);
+          showStatus('Producto eliminado', 'ok');
+          cargar();
+        }, function(){ setLoading(false); });
+      }
+
+      function eliminarActual(){
+        if(!EDIT_ID) return;
+        borrar(EDIT_ID);
+        showList();
+      }
+
+      function guardar(){
+        updateGuardarState_();
+        if(byId('btnGuardar') && byId('btnGuardar').disabled) return;
+
+        showStatus('Guardando…', 'warn');
+        const nombreNorm = normalizeNombre_(byId('Nombre').value);
+        byId('Nombre').value = nombreNorm;
+        sanitizeNonNegativeNumber_(byId('PrecioEspecial'));
+        sanitizeNonNegativeNumber_(byId('PrecioMayorista'));
+        sanitizeNonNegativeNumber_(byId('PrecioMinorista'));
+        updateGuardarState_();
+        if(byId('btnGuardar') && byId('btnGuardar').disabled) return;
+
+        // Si el usuario carga 1 solo precio, lo replicamos para evitar precios 0 accidentales.
+        const pe0 = getPrecioField_('PrecioEspecial');
+        const pma0 = getPrecioField_('PrecioMayorista');
+        const pmi0 = getPrecioField_('PrecioMinorista');
+        const base = (pmi0 !== null) ? pmi0 : ((pma0 !== null) ? pma0 : (pe0 !== null ? pe0 : 0));
+        const pe = (pe0 !== null) ? pe0 : base;
+        const pma = (pma0 !== null) ? pma0 : base;
+        const pmi = (pmi0 !== null) ? pmi0 : base;
+
+        const payload = {
+          Nombre: nombreNorm,
+          PrecioEspecial: Number(pe || 0),
+          PrecioMayorista: Number(pma || 0),
+          PrecioMinorista: Number(pmi || 0),
+          Stock: Number(getStockKg_() || 0)
+        };
+
+        setLoading(true);
+        byId('btnGuardar').disabled = true;
+
+        if(EDIT_ID){
+          runGs('updateProducto', [EDIT_ID, payload], function(){
+            setLoading(false);
+            byId('btnGuardar').disabled = false;
+            showStatus('Producto actualizado', 'ok');
+            showList();
+            cargar();
+          }, function(){
+            setLoading(false);
+            byId('btnGuardar').disabled = false;
+          });
+        }else{
+          runGs('addProducto', [payload], function(){
+            setLoading(false);
+            byId('btnGuardar').disabled = false;
+            showStatus('Producto creado', 'ok');
+            showList();
+            cargar();
+          }, function(){
+            setLoading(false);
+            byId('btnGuardar').disabled = false;
+          });
+        }
+      }
+
+      try{
+        // Validación en tiempo real
+        byId('Nombre').addEventListener('input', function(){ sanitizeNombreInput_(byId('Nombre')); updateGuardarState_(); });
+        byId('PrecioEspecial').addEventListener('input', function(){ sanitizeNonNegativeNumber_(byId('PrecioEspecial')); updateGuardarState_(); });
+        byId('PrecioMayorista').addEventListener('input', function(){ sanitizeNonNegativeNumber_(byId('PrecioMayorista')); updateGuardarState_(); });
+        byId('PrecioMinorista').addEventListener('input', function(){ sanitizeNonNegativeNumber_(byId('PrecioMinorista')); updateGuardarState_(); });
+        byId('Stock').addEventListener('input', function(){ sanitizeKgInput_(byId('Stock')); updateGuardarState_(); });
+        cargar();
+      }catch(e){
+        const el = document.getElementById('fpFallback');
+        if(el) el.textContent = 'Error inicializando Productos: ' + (e.message || String(e));
+      }
+    </script>
+  </body>
+</html>
+

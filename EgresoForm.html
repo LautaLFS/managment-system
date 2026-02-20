@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= include('Styles'); ?>
+    <style>
+      /* Ajustes SOLO para Egresos (alineado a Productos/Clientes) */
+      body.fp-eg .fp-btn{
+        min-height:44px;
+        padding:12px 16px;
+        border-radius:14px;
+        box-shadow:none;
+        font-weight:normal;
+      }
+      body.fp-eg .fp-btn{
+        background:#f1f5f9;
+        border-color:#cbd5e1;
+        color:#0f172a;
+      }
+      body.fp-eg .fp-btn:hover{ filter:brightness(0.98); border-color:#94a3b8; }
+      body.fp-eg .fp-btn-primary{
+        background:#dbeafe;
+        border-color:#93c5fd;
+        color:#1d4ed8;
+      }
+      body.fp-eg .fp-btn-primary:hover{ filter:brightness(0.98); }
+      body.fp-eg .fp-help.fp-err{ display:none; color:#b91c1c; margin-top:6px; font-weight:normal; }
+    </style>
+  </head>
+  <body class="fp-eg">
+    <div class="fp-wrap">
+      <div class="fp-header">
+        <div>
+          <div class="fp-title">Registrar egreso</div>
+        </div>
+      </div>
+
+      <div class="fp-card">
+        <label>Categoría</label>
+        <input id="categoria" type="text" placeholder="Ej: Combustible" list="catList" autocomplete="off" oninput="sanitizeText_(this); updateFormState_()" />
+        <datalist id="catList"></datalist>
+        <div class="fp-help" style="margin-top:6px">Podés escribir libremente o elegir una sugerencia.</div>
+
+        <label>Descripción</label>
+        <textarea id="descripcion" placeholder="Detalle del gasto…" oninput="sanitizeText_(this); updateFormState_()"></textarea>
+
+        <label>Monto</label>
+        <input id="monto" type="text" inputmode="decimal" placeholder="Ej: 1500" onkeydown="blockNegativeKey_(event)" oninput="sanitizeMoneyInput_(this); updateFormState_()" />
+        <div class="fp-help fp-err" id="montoErr">Ingresá un monto mayor a 0.</div>
+
+        <div class="fp-actions">
+          <button class="fp-btn" onclick="google.script.host.close()">Cancelar</button>
+          <button class="fp-btn fp-btn-primary" id="btnGuardar" onclick="guardar()" disabled>Guardar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="fp-overlay" id="fpOverlay"><div class="fp-loader"></div></div>
+    <div class="fp-toast" id="fpToast"><div class="t">Avícola Baccaro</div><div class="m"></div></div>
+
+    <?!= include('ClientUtils'); ?>
+    <script>
+      function byId(id){ return document.getElementById(id); }
+
+      function sanitizeText_(el){
+        if(!el) return;
+        el.value = String(el.value || '').replace(/^\s+/g, '').replace(/\s{2,}/g, ' ');
+      }
+
+      function blockNegativeKey_(ev){
+        try{
+          const k = ev && (ev.key || ev.code) || '';
+          if(k === '-' || k === 'Minus' || k === 'NumpadSubtract'){
+            ev.preventDefault();
+            return false;
+          }
+        }catch(e){}
+      }
+
+      function sanitizeMoneyInput_(el){
+        if(!el) return;
+        let s = String(el.value || '');
+        // solo dígitos y un punto decimal
+        s = s.replace(/[^\d.]/g, '');
+        const parts = s.split('.');
+        if(parts.length > 2) s = parts[0] + '.' + parts.slice(1).join('');
+        const p = s.split('.');
+        if(p.length === 2) s = p[0] + '.' + p[1].slice(0, 2);
+        el.value = s;
+      }
+
+      function num_(s){
+        const n = Number(String(s || '').replace(',', '.'));
+        return Number.isFinite(n) ? n : 0;
+      }
+
+      function setWarn_(id, on){
+        const el = byId(id);
+        if(!el) return;
+        el.style.display = on ? '' : 'none';
+      }
+
+      function updateFormState_(){
+        const cat = String(byId('categoria').value || '').trim();
+        const desc = String(byId('descripcion').value || '').trim();
+        const monto = num_(byId('monto').value);
+        const montoOk = monto > 0;
+        setWarn_('montoErr', !!byId('monto').value && !montoOk);
+        byId('btnGuardar').disabled = !(!!cat && !!desc && montoOk);
+      }
+
+      function cargarBootstrap_(){
+        runGs('getEgresoBootstrap', [], function(res){
+          const d = res.data || {};
+          const list = byId('catList');
+          if(!list) return;
+          list.innerHTML = '';
+          (d.categorias || []).forEach(c => {
+            const opt = document.createElement('option');
+            opt.value = c;
+            list.appendChild(opt);
+          });
+        }, function(){});
+      }
+
+      function guardar(){
+        updateFormState_();
+        if(byId('btnGuardar').disabled) return;
+
+        const payload = {
+          Categoria: byId('categoria').value,
+          Descripcion: byId('descripcion').value,
+          Monto: num_(byId('monto').value)
+        };
+
+        setLoading(true);
+        byId('btnGuardar').disabled = true;
+        runGs('registrarEgreso', [payload], function(){
+          setLoading(false);
+          byId('btnGuardar').disabled = false;
+          showStatus('Egreso registrado', 'ok');
+          closeDialogSoon(900);
+        }, function(){
+          setLoading(false);
+          byId('btnGuardar').disabled = false;
+        });
+      }
+
+      cargarBootstrap_();
+      updateFormState_();
+    </script>
+  </body>
+</html>
+

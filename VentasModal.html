@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= include('Styles'); ?>
+    <style>
+      body.fp-ventas .fp-btn{
+        min-height:44px;
+        padding:12px 16px;
+        border-radius:14px;
+        box-shadow:none;
+        font-weight:normal;
+      }
+      body.fp-ventas .fp-btn{
+        background:#f1f5f9;
+        border-color:#cbd5e1;
+        color:#0f172a;
+      }
+      body.fp-ventas .fp-btn:hover{ filter:brightness(0.98); border-color:#94a3b8; }
+      body.fp-ventas .fp-btn-primary{
+        background:#dbeafe;
+        border-color:#93c5fd;
+        color:#1d4ed8;
+      }
+
+      .v-row{ display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
+      .v-field{ display:flex; flex-direction:column; gap:6px; min-width:160px; }
+      .v-field label{ font-size:12px; color:#64748b; }
+      .v-field input{
+        min-height:42px;
+        border-radius:12px;
+      }
+      .v-table-wrap{
+        margin-top:12px;
+        overflow-y:auto;
+        overflow-x:hidden; /* evita scrollbar horizontal innecesario */
+        max-height:480px;
+        border:1px solid rgba(15,23,42,.08);
+        border-radius:14px;
+      }
+      table.v-table{ width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; }
+      table.v-table th, table.v-table td{
+        padding:10px 10px;
+        border-bottom:1px solid rgba(15,23,42,.08);
+        font-size:13px;
+        color:#0f172a;
+        vertical-align:middle;
+      }
+      table.v-table th{
+        position:sticky;
+        top:0;
+        background:rgba(15,23,42,.03);
+        color:#64748b;
+        z-index:1;
+        font-weight:600;
+      }
+      table.v-table tr:hover td{ background:rgba(15,23,42,.01); }
+      .v-actions{ text-align:right; white-space:nowrap; }
+      .v-mini-btn{
+        padding:8px 10px;
+        border-radius:12px;
+        border:1px solid #93c5fd;
+        background:#dbeafe;
+        cursor:pointer;
+        font-size:12px;
+        font-weight:normal;
+        color:#1d4ed8;
+      }
+      .v-mini-btn:hover{ filter:brightness(0.98); }
+      .v-muted{ color:#64748b; font-size:12px; }
+
+      /* Modal interno (productos) */
+      .v-modal-backdrop{
+        position:fixed; inset:0;
+        background:rgba(15,23,42,.35);
+        display:none;
+        align-items:center;
+        justify-content:center;
+        padding:18px;
+        z-index:9999;
+      }
+      .v-modal{
+        width:min(520px, 96vw);
+        background:#fff;
+        border-radius:18px;
+        border:1px solid rgba(15,23,42,.10);
+        box-shadow:0 18px 60px rgba(15,23,42,.18);
+        overflow:hidden;
+      }
+      .v-modal .hd{
+        display:flex; justify-content:space-between; align-items:center;
+        padding:14px 16px;
+        border-bottom:1px solid rgba(15,23,42,.08);
+      }
+      .v-modal .bd{ padding:14px 16px; max-height:60vh; overflow:auto; }
+      .v-modal .tt{ font-size:14px; color:#0f172a; }
+      .v-close{
+        border:1px solid rgba(15,23,42,.14);
+        background:#f8fafc;
+        border-radius:12px;
+        padding:8px 10px;
+        cursor:pointer;
+        font-size:12px;
+        color:#0f172a;
+      }
+      .v-close:hover{ filter:brightness(0.98); }
+      .v-items{ display:flex; flex-direction:column; gap:10px; }
+      .v-item{
+        display:flex; justify-content:space-between; gap:10px;
+        padding:10px 12px;
+        border:1px solid rgba(15,23,42,.08);
+        border-radius:14px;
+        background:rgba(15,23,42,.01);
+      }
+      .v-item .nm{ font-size:13px; color:#0f172a; }
+      .v-item .qt{ font-size:13px; color:#0f172a; }
+
+      /* Alineación por columna (para que calcen headers/filas) */
+      .c-fecha, .c-monto, .c-acc{ text-align:center !important; }
+      .c-fecha, .c-monto{ white-space:nowrap; }
+      .c-cli, .c-ven{
+        text-align:left !important;
+        overflow:hidden;
+        text-overflow:ellipsis;
+        white-space:nowrap;
+      }
+      .c-acc{ white-space:nowrap; }
+    </style>
+  </head>
+  <body class="fp-ventas">
+    <div class="fp-wrap">
+      <div class="fp-header">
+        <div>
+          <div class="fp-title">Ver ventas</div>
+          <div class="fp-subtitle">Filtrá por fecha y abrí el detalle de productos por venta.</div>
+        </div>
+      </div>
+
+      <div class="fp-card">
+        <div class="v-row">
+          <div class="v-field">
+            <label>Desde</label>
+            <input id="desde" type="date" />
+          </div>
+          <div class="v-field">
+            <label>Hasta</label>
+            <input id="hasta" type="date" />
+          </div>
+          <div style="flex:1"></div>
+          <button class="fp-btn fp-btn-primary" onclick="cargar()">Buscar</button>
+          <button class="fp-btn" onclick="limpiar()">Limpiar</button>
+        </div>
+
+        <div class="v-table-wrap" style="margin-top:12px">
+          <table class="v-table">
+            <colgroup>
+              <col style="width:14%" />
+              <col style="width:18%" />
+              <col style="width:30%" />
+              <col style="width:24%" />
+              <col style="width:14%" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th class="c-fecha">Fecha</th>
+                <th class="c-monto">Monto</th>
+                <th class="c-cli">Cliente</th>
+                <th class="c-ven">Repartidor</th>
+                <th class="c-acc">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="tbVentas">
+              <tr><td colspan="5" class="v-muted">Cargando…</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="v-muted" id="foot" style="margin-top:10px"></div>
+      </div>
+    </div>
+
+    <div class="fp-overlay" id="fpOverlay"><div class="fp-loader"></div></div>
+    <div class="fp-toast" id="fpToast"><div class="t">Avícola Baccaro</div><div class="m"></div></div>
+
+    <!-- Modal interno: productos -->
+    <div class="v-modal-backdrop" id="prodBackdrop" onclick="closeProductos_(true)">
+      <div class="v-modal" onclick="event.stopPropagation()">
+        <div class="hd">
+          <div class="tt" id="prodTitle">Productos</div>
+          <button class="v-close" onclick="closeProductos_()">Cerrar</button>
+        </div>
+        <div class="bd">
+          <div class="v-items" id="prodItems"></div>
+        </div>
+      </div>
+    </div>
+
+    <?!= include('ClientUtils'); ?>
+    <script>
+      let VENTAS = [];
+
+      function byId(id){ return document.getElementById(id); }
+
+      function escapeHtml_(s){
+        return String(s || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function isoToDia_(iso){
+        // iso: yyyy-mm-dd -> dd/MM/yyyy
+        if(!iso) return '';
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
+        if(!m) return '';
+        return `${m[3]}/${m[2]}/${m[1]}`;
+      }
+
+      function setLoading_(on){ setLoading(!!on); }
+
+      function limpiar(){
+        byId('desde').value = '';
+        byId('hasta').value = '';
+        cargar();
+      }
+
+      function cargar(){
+        setLoading_(true);
+        const desde = isoToDia_(byId('desde').value);
+        const hasta = isoToDia_(byId('hasta').value);
+        const filters = { desde, hasta, limit: 400 };
+        runGs('listVentas', [filters], function(res){
+          setLoading_(false);
+          VENTAS = res.data || [];
+          render_();
+        }, function(){ setLoading_(false); });
+      }
+
+      function render_(){
+        const tb = byId('tbVentas');
+        const foot = byId('foot');
+        if(!VENTAS.length){
+          tb.innerHTML = '<tr><td colspan="5" class="v-muted">Sin datos</td></tr>';
+          foot.textContent = '';
+          return;
+        }
+        const rows = VENTAS.map(v => {
+          const fecha = escapeHtml_(String(v.Fecha || ''));
+          const monto = formatCurrency(Number(v.Monto || 0));
+          const cliente = escapeHtml_(String(v.Cliente || ''));
+          const vendedor = escapeHtml_(String((v.Repartidor ?? v.Vendedor) || ''));
+          const vid = escapeHtml_(String(v.VentaID || ''));
+          return `
+            <tr>
+              <td class="c-fecha">${fecha}</td>
+              <td class="c-monto">${monto}</td>
+              <td class="c-cli">${cliente}</td>
+              <td class="c-ven">${vendedor}</td>
+              <td class="c-acc">
+                <button class="v-mini-btn" onclick="verProductos_('${vid}')">Ver productos</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+        tb.innerHTML = rows;
+        foot.textContent = `${VENTAS.length} venta(s)`;
+      }
+
+      function closeProductos_(fromBackdrop){
+        if(fromBackdrop === true) { /* allow */ }
+        byId('prodBackdrop').style.display = 'none';
+        byId('prodItems').innerHTML = '';
+      }
+
+      function verProductos_(ventaId){
+        if(!ventaId) return;
+        byId('prodTitle').textContent = `Productos (${ventaId})`;
+        byId('prodItems').innerHTML = '<div class="v-muted">Cargando…</div>';
+        byId('prodBackdrop').style.display = 'flex';
+        runGs('getVentaItems', [ventaId], function(res){
+          const items = res.data || [];
+          if(!items.length){
+            byId('prodItems').innerHTML = '<div class="v-muted">Sin productos</div>';
+            return;
+          }
+          byId('prodItems').innerHTML = items.map(it => {
+            const nm = escapeHtml_(String(it.Producto || ''));
+            const qt = Number(it.Cantidad || 0);
+            return `<div class="v-item"><div class="nm">${nm}</div><div class="qt">x ${qt}</div></div>`;
+          }).join('');
+        }, function(){
+          byId('prodItems').innerHTML = '<div class="v-muted">Error al cargar productos</div>';
+        });
+      }
+
+      cargar();
+    </script>
+  </body>
+</html>
+

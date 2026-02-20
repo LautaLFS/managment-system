@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= include('Styles'); ?>
+    <style>
+      /* Ajustes SOLO para el modal de Vehículos (alineado a Productos/Clientes) */
+      body.fp-veh .fp-btn{
+        min-height:44px;
+        padding:12px 16px;
+        border-radius:14px;
+        box-shadow:none;
+        font-weight:normal;
+      }
+      body.fp-veh .fp-btn{
+        background:#f1f5f9;           /* pastel gris */
+        border-color:#cbd5e1;
+        color:#0f172a;
+      }
+      body.fp-veh .fp-btn:hover{ filter:brightness(0.98); border-color:#94a3b8; }
+
+      body.fp-veh .fp-btn-primary{
+        background:#dbeafe;           /* pastel azul */
+        border-color:#93c5fd;
+        color:#1d4ed8;
+      }
+      body.fp-veh .fp-btn-primary:hover{ filter:brightness(0.98); }
+
+      body.fp-veh .fp-btn-danger{
+        background:#fee2e2;           /* pastel rojo */
+        border-color:#fecaca;
+        color:#991b1b;
+      }
+      body.fp-veh .fp-btn-danger:hover{ filter:brightness(0.98); }
+
+      body.fp-veh .fp-table .fp-btn{ min-width:110px; }
+      body.fp-veh .fp-header .fp-btn{ min-width:120px; }
+      body.fp-veh .fp-table td:last-child{ text-align:right; }
+
+      body.fp-veh select.fp-empty{ color:#94a3b8; }
+      body.fp-veh select:not(.fp-empty){ color:#0f172a; }
+      /* En select nativo, las opciones suelen heredar el color del select:
+         forzamos opciones en negro y placeholder (disabled) en gris. */
+      body.fp-veh select option{ color:#0f172a; }
+      body.fp-veh select option:disabled{ color:#94a3b8; }
+    </style>
+  </head>
+  <body class="fp-veh">
+    <div class="fp-wrap">
+      <div class="fp-header">
+        <div>
+          <div class="fp-title">Vehículos</div>
+          <div class="fp-subtitle">Agrega o modifica tus vehículos</div>
+        </div>
+        <div class="fp-row">
+          <button class="fp-btn fp-btn-primary" id="btnNuevo" type="button" onclick="nuevo()">Nuevo</button>
+          <button class="fp-btn" id="btnRefrescar" type="button" onclick="cargar()">Refrescar</button>
+        </div>
+      </div>
+
+      <div class="fp-card" id="viewList">
+        <table class="fp-table" id="tbl">
+          <thead>
+            <tr>
+              <th>Placa</th>
+              <th>Modelo / Repartidor</th>
+              <th style="width:260px; text-align:right">Acciones</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="fp-card" id="viewEdit" style="display:none">
+        <div class="fp-grid">
+          <div class="fp-col">
+            <label>Placa</label>
+            <input id="Placa" type="text" placeholder="Ej: AA123BB" autocomplete="off" oninput="sanitizePlacaInput_(this); updateFormState_()" />
+            <div class="fp-help" id="placaWarn" style="display:none; color:#b91c1c; margin-top:6px; font-weight:normal">
+              Formato inválido. Usá AAA123 o AA123BB
+            </div>
+          </div>
+        </div>
+        <div class="fp-grid">
+          <div class="fp-col">
+            <label>Modelo</label>
+            <input id="Modelo" type="text" placeholder="Ej: Hilux" autocomplete="off" oninput="sanitizeNombreInput_(this); updateFormState_()" />
+          </div>
+          <div class="fp-col">
+            <label>Repartidor</label>
+            <select id="VendedorID" onchange="updateSelectPlaceholder_(this); updateFormState_()">
+              <option value="" disabled selected hidden>Seleccionar...</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="fp-actions">
+          <button class="fp-btn" onclick="cancelar()">Volver</button>
+          <button class="fp-btn fp-btn-danger" id="btnEliminar" onclick="eliminarActual()" style="display:none">Eliminar</button>
+          <button class="fp-btn fp-btn-primary" id="btnGuardar" onclick="guardar()" disabled>Guardar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="fp-overlay" id="fpOverlay"><div class="fp-loader"></div></div>
+    <div class="fp-toast" id="fpToast"><div class="t">Avícola Baccaro</div><div class="m"></div></div>
+
+    <?!= include('ClientUtils'); ?>
+    <script>
+      let LIST = [];
+      let EDIT_ID = null;
+      let VEND = [];
+      let VEND_MAP = {};
+
+      function byId(id){ return document.getElementById(id); }
+
+      function showList(){
+        byId('viewList').style.display = '';
+        byId('viewEdit').style.display = 'none';
+        updateHeaderButtons_();
+      }
+      function showEdit(){
+        byId('viewList').style.display = 'none';
+        byId('viewEdit').style.display = '';
+        updateHeaderButtons_();
+        updateFormState_();
+      }
+
+      function updateHeaderButtons_(){
+        const btnNuevo = byId('btnNuevo');
+        if(!btnNuevo) return;
+        const creatingNew = (byId('viewEdit').style.display !== 'none') && (EDIT_ID === null);
+        btnNuevo.style.display = creatingNew ? 'none' : '';
+      }
+
+      function cargar(){
+        setLoading(true);
+        runGs('listVendedores', [], function(resVend){
+          VEND = resVend.data || [];
+          VEND_MAP = {};
+          VEND.forEach(v => { if(v && v.ID) VEND_MAP[String(v.ID)] = String(v.Nombre || ''); });
+          fillVendedores_();
+
+          runGs('listVehiculos', [], function(res){
+            setLoading(false);
+            LIST = res.data || [];
+            render();
+          }, function(){ setLoading(false); });
+        }, function(){ setLoading(false); });
+      }
+
+      function render(){
+        const tb = byId('tbl').querySelector('tbody');
+        tb.innerHTML = '';
+        LIST.forEach(v => {
+          const tr = document.createElement('tr');
+          const vendName = VEND_MAP[String(v.VendedorID || '')] || '';
+          tr.innerHTML = `
+            <td>${escapeHtml(v.Placa || '')}</td>
+            <td>${escapeHtml((v.Modelo ? (v.Modelo + ' - ') : '') + vendName)}</td>
+            <td>
+              <button class="fp-btn" onclick="editar('${v.ID}')">Editar</button>
+              <button class="fp-btn fp-btn-danger" onclick="borrar('${v.ID}')">Eliminar</button>
+            </td>
+          `;
+          tb.appendChild(tr);
+        });
+      }
+
+      function escapeHtml(s){
+        return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
+      }
+
+      function nuevo(){
+        EDIT_ID = null;
+        byId('Placa').value = '';
+        byId('Modelo').value = '';
+        byId('VendedorID').value = '';
+        updateSelectPlaceholder_(byId('VendedorID'));
+        byId('btnEliminar').style.display = 'none';
+        showEdit();
+      }
+
+      function editar(id){
+        const v = LIST.find(x => x.ID === id);
+        if(!v){ showStatus('Vehículo no encontrado', 'bad'); return; }
+        EDIT_ID = id;
+        byId('Placa').value = v.Placa || '';
+        byId('Modelo').value = v.Modelo || '';
+        byId('VendedorID').value = String(v.VendedorID || '');
+        updateSelectPlaceholder_(byId('VendedorID'));
+        byId('btnEliminar').style.display = '';
+        showEdit();
+      }
+
+      function cancelar(){ showList(); }
+
+      function borrar(id){
+        if(!confirm('¿Eliminar este vehículo?')) return;
+        setLoading(true);
+        runGs('deleteVehiculo', [id], function(){
+          setLoading(false);
+          showStatus('Vehículo eliminado', 'ok');
+          cargar();
+        }, function(){ setLoading(false); });
+      }
+
+      function eliminarActual(){
+        if(!EDIT_ID) return;
+        borrar(EDIT_ID);
+        showList();
+      }
+
+      function updateSelectPlaceholder_(sel){
+        if(!sel) return;
+        const isEmpty = !sel.value;
+        sel.classList.toggle('fp-empty', isEmpty);
+      }
+
+      function fillVendedores_(){
+        const sel = byId('VendedorID');
+        if(!sel) return;
+        const current = sel.value;
+        sel.innerHTML = `<option value="" disabled selected hidden>Seleccionar...</option>`;
+        VEND.forEach(v => {
+          const opt = document.createElement('option');
+          opt.value = v.ID;
+          opt.textContent = v.Nombre || v.Email || v.ID;
+          sel.appendChild(opt);
+        });
+        sel.value = current || '';
+        updateSelectPlaceholder_(sel);
+      }
+
+      function sanitizePlacaInput_(el){
+        if(!el) return;
+        // Solo letras/números, sin espacios, máximo 8 chars
+        el.value = String(el.value || '')
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, '')
+          .slice(0, 7);
+      }
+
+      function sanitizeNombreInput_(el){
+        if(!el) return;
+        el.value = String(el.value || '').replace(/^\s+/g, '').replace(/\s{2,}/g, ' ');
+      }
+
+      function titleCaseNombre_(s){
+        const cleaned = String(s || '').trim().replace(/\s{2,}/g, ' ');
+        if(!cleaned) return '';
+        return cleaned.split(' ').map(w => {
+          const ww = String(w || '');
+          if(!ww) return '';
+          const parts = ww.split(/([-’'])/);
+          return parts.map(p => {
+            if(p === '-' || p === '\'' || p === '’') return p;
+            const low = p.toLowerCase();
+            return low.charAt(0).toUpperCase() + low.slice(1);
+          }).join('');
+        }).join(' ');
+      }
+
+      function updateFormState_(){
+        const placa = String(byId('Placa').value || '').trim();
+        const modelo = String(byId('Modelo').value || '').trim();
+        const vendedorId = String(byId('VendedorID').value || '').trim();
+        const placaOk = (/^[A-Z]{3}\d{3}$/.test(placa) || /^[A-Z]{2}\d{3}[A-Z]{2}$/.test(placa));
+        const warn = byId('placaWarn');
+        if(warn) warn.style.display = (placa && !placaOk) ? '' : 'none';
+
+        const ok = placaOk && !!modelo && !!vendedorId;
+        byId('btnGuardar').disabled = !ok;
+      }
+
+      function guardar(){
+        updateFormState_();
+        if(byId('btnGuardar').disabled) return;
+
+        const payload = {
+          Placa: String(byId('Placa').value || '').trim().toUpperCase(),
+          Modelo: titleCaseNombre_(byId('Modelo').value),
+          VendedorID: String(byId('VendedorID').value || '').trim()
+        };
+
+        setLoading(true);
+        byId('btnGuardar').disabled = true;
+
+        const done = function(msg){
+          setLoading(false);
+          byId('btnGuardar').disabled = false;
+          showStatus(msg, 'ok');
+          showList();
+          cargar();
+        };
+
+        if(EDIT_ID){
+          runGs('updateVehiculo', [EDIT_ID, payload], function(){ done('Vehículo actualizado'); }, function(){
+            setLoading(false); byId('btnGuardar').disabled = false;
+          });
+        }else{
+          runGs('addVehiculo', [payload], function(){ done('Vehículo creado'); }, function(){
+            setLoading(false); byId('btnGuardar').disabled = false;
+          });
+        }
+      }
+
+      cargar();
+    </script>
+  </body>
+</html>
+

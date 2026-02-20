@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= include('Styles'); ?>
+    <style>
+      body .fp-btn{
+        min-height:44px;
+        padding:12px 16px;
+        border-radius:14px;
+        box-shadow:none;
+        font-weight:normal;
+        background:#f1f5f9;
+        border-color:#cbd5e1;
+        color:#0f172a;
+      }
+      body .fp-btn:hover{ filter:brightness(0.98); border-color:#94a3b8; }
+      body .fp-btn-primary{
+        background:#dbeafe;
+        border-color:#93c5fd;
+        color:#1d4ed8;
+      }
+      html, body{ height:100%; }
+      body{ margin:0; }
+
+      /* Centrar el card completo dentro del modal */
+      .fp-wrap{
+        min-height:100%;
+        display:flex;
+        align-items:center;
+        justify-content:center;
+        padding:14px;
+      }
+      .fp-card{
+        margin:0;
+        width:min(720px, 100%);
+      }
+
+      /* Fila del link: ocupa todo el ancho del card */
+      .link-row{
+        display:flex;
+        gap:10px;
+        align-items:center;
+        width:100%;
+      }
+      .link-row input{
+        flex:1;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="fp-wrap">
+      <div class="fp-card">
+        <div class="fp-help" style="margin-bottom:10px">Compartí este link con tus vendedores</div>
+        <div class="link-row">
+          <input id="url" type="text" disabled />
+          <button class="fp-btn fp-btn-primary" type="button" onclick="copy()">Copiar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="fp-toast" id="fpToast"><div class="t">Avícola Baccaro</div><div class="m"></div></div>
+    <?!= include('ClientUtils'); ?>
+    <script>
+      function byId(id){ return document.getElementById(id); }
+
+      function load(){
+        runGs('getConfig', ['WEBAPP_URL'], function(res){
+          // getConfig devuelve string/obj directamente, no wrapper; por eso validamos.
+          const url = (res && res.success === undefined) ? String(res || '') : String((res.data || '') || '');
+          const mobile = url ? (url + '?app=mobile') : '';
+          byId('url').value = mobile || 'Configurar WEBAPP_URL en la hoja Configuración';
+        });
+      }
+
+      async function copy(){
+        const v = byId('url').value || '';
+        try{
+          await navigator.clipboard.writeText(v);
+          showStatus('Copiado', 'ok');
+        }catch(e){
+          byId('url').disabled = false;
+          byId('url').select();
+          document.execCommand('copy');
+          byId('url').disabled = true;
+          showStatus('Copiado', 'ok');
+        }
+      }
+
+      load();
+    </script>
+  </body>
+</html>
+

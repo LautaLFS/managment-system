@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= include('Styles'); ?>
+    <style>
+      /* Ajustes SOLO para el modal de Clientes (alineado a Productos) */
+      body.fp-cli .fp-btn{
+        min-height:44px;
+        padding:12px 16px;
+        border-radius:14px;
+        box-shadow:none;
+      }
+      body.fp-cli .fp-btn{
+        background:#f1f5f9;           /* pastel gris */
+        border-color:#cbd5e1;
+        color:#0f172a;
+      }
+      body.fp-cli .fp-btn:hover{ filter:brightness(0.98); border-color:#94a3b8; }
+
+      body.fp-cli .fp-btn-primary{
+        background:#dbeafe;           /* pastel azul */
+        border-color:#93c5fd;
+        color:#1d4ed8;
+      }
+      body.fp-cli .fp-btn-primary:hover{ filter:brightness(0.98); }
+
+      body.fp-cli .fp-btn-danger{
+        background:#fee2e2;           /* pastel rojo */
+        border-color:#fecaca;
+        color:#991b1b;
+      }
+      body.fp-cli .fp-btn-danger:hover{ filter:brightness(0.98); }
+
+      /* Botones consistentes dentro de la tabla */
+      body.fp-cli .fp-table .fp-btn{ min-width:110px; }
+      body.fp-cli .fp-header .fp-btn{ min-width:120px; }
+      body.fp-cli .fp-table td:last-child{ text-align:right; }
+    </style>
+  </head>
+  <body class="fp-cli">
+    <div class="fp-wrap">
+      <div class="fp-header">
+        <div>
+          <div class="fp-title">Clientes</div>
+          <div class="fp-subtitle">Agrega o modifica tus clientes</div>
+        </div>
+        <div class="fp-row">
+          <button class="fp-btn fp-btn-primary" onclick="nuevo()">Nuevo</button>
+          <button class="fp-btn" onclick="cargar()">Refrescar</button>
+        </div>
+      </div>
+
+      <div class="fp-card" id="viewList">
+        <table class="fp-table" id="tbl">
+          <thead>
+            <tr>
+              <th>Nombre</th>
+              <th>Descuento%</th>
+              <th style="width:260px; text-align:right">Acciones</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="fp-card" id="viewEdit" style="display:none">
+        <div class="fp-grid">
+          <div class="fp-col">
+            <label>Nombre</label>
+            <input id="Nombre" type="text" autocomplete="off" oninput="sanitizeNombreInput_(this); updateFormState_()" />
+          </div>
+        </div>
+
+        <div>
+          <label>Descuento a aplicar (0 a 100)</label>
+          <input id="Descuento" type="text" inputmode="numeric" autocomplete="off" oninput="sanitizeDescuentoInput_(this); updateFormState_()" placeholder="Ej: 0" />
+        </div>
+
+        <div class="fp-actions">
+          <button class="fp-btn" onclick="cancelar()">Volver</button>
+          <button class="fp-btn fp-btn-danger" id="btnEliminar" onclick="eliminarActual()" style="display:none">Eliminar</button>
+          <button class="fp-btn fp-btn-primary" id="btnGuardar" onclick="guardar()" disabled>Guardar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="fp-overlay" id="fpOverlay"><div class="fp-loader"></div></div>
+    <div class="fp-toast" id="fpToast"><div class="t">Avícola Baccaro</div><div class="m"></div></div>
+
+    <?!= include('ClientUtils'); ?>
+    <script>
+      let LIST = [];
+      let EDIT_ID = null;
+
+      function byId(id){ return document.getElementById(id); }
+
+      function showList(){
+        byId('viewList').style.display = '';
+        byId('viewEdit').style.display = 'none';
+        updateHeaderButtons_();
+      }
+      function showEdit(){
+        byId('viewList').style.display = 'none';
+        byId('viewEdit').style.display = '';
+        updateHeaderButtons_();
+        updateFormState_();
+      }
+
+      function updateHeaderButtons_(){
+        // Igual que Productos: ocultar "Nuevo" mientras se está creando (vista edit + EDIT_ID null)
+        const btn = document.querySelector('.fp-header .fp-btn-primary');
+        if(!btn) return;
+        const creatingNew = (byId('viewEdit').style.display !== 'none') && (EDIT_ID === null);
+        btn.style.display = creatingNew ? 'none' : '';
+      }
+
+      function cargar(){
+        setLoading(true);
+        runGs('listClientes', [], function(res){
+          setLoading(false);
+          LIST = res.data || [];
+          render();
+        }, function(){ setLoading(false); });
+      }
+
+      function render(){
+        const tb = byId('tbl').querySelector('tbody');
+        tb.innerHTML = '';
+        LIST.forEach(c => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>${escapeHtml(c.Nombre || '')}</td>
+            <td>${Number(c['Descuento%'] || 0).toFixed(2)}%</td>
+            <td>
+              <button class="fp-btn" onclick="editar('${c.ID}')">Editar</button>
+              <button class="fp-btn fp-btn-danger" onclick="borrar('${c.ID}')">Eliminar</button>
+            </td>
+          `;
+          tb.appendChild(tr);
+        });
+      }
+
+      function escapeHtml(s){
+        return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
+      }
+
+      function nuevo(){
+        EDIT_ID = null;
+        byId('Nombre').value = '';
+        byId('Descuento').value = '0';
+        byId('btnEliminar').style.display = 'none';
+        showEdit();
+      }
+
+      function editar(id){
+        const c = LIST.find(x => x.ID === id);
+        if(!c){ showStatus('Cliente no encontrado', 'bad'); return; }
+        EDIT_ID = id;
+        byId('Nombre').value = c.Nombre || '';
+        byId('Descuento').value = String(Math.round(Number(c['Descuento%'] || 0)) || 0);
+        byId('btnEliminar').style.display = '';
+        showEdit();
+      }
+
+      function cancelar(){ showList(); }
+
+      function sanitizeNombreInput_(el){
+        if(!el) return;
+        // Evitar espacios al inicio y múltiples espacios
+        el.value = String(el.value || '').replace(/^\s+/g, '').replace(/\s{2,}/g, ' ');
+      }
+
+      function titleCaseNombre_(s){
+        const cleaned = String(s || '').trim().replace(/\s{2,}/g, ' ');
+        if(!cleaned) return '';
+        return cleaned.split(' ').map(w => {
+          const ww = String(w || '');
+          if(!ww) return '';
+          // manejar sub-partes por guion o apóstrofe: "juan-pablo", "o'connor"
+          const parts = ww.split(/([-’'])/); // conserva delimitadores
+          return parts.map(p => {
+            if(p === '-' || p === '\'' || p === '’') return p;
+            const low = p.toLowerCase();
+            return low.charAt(0).toUpperCase() + low.slice(1);
+          }).join('');
+        }).join(' ');
+      }
+
+      function sanitizeDescuentoInput_(el){
+        if(!el) return;
+        // Solo enteros (sin signos, sin decimales)
+        let s = String(el.value || '');
+        s = s.replace(/[^\d]/g, '');
+        if(s.length > 3) s = s.slice(0, 3);
+        if(s){
+          let n = parseInt(s, 10);
+          if(!Number.isFinite(n)) n = 0;
+          if(n > 100) n = 100;
+          el.value = String(n);
+        }else{
+          el.value = '';
+        }
+      }
+
+      function updateFormState_(){
+        const ok = isFormValid_();
+        byId('btnGuardar').disabled = !ok;
+      }
+
+      function isFormValid_(){
+        const nombre = String(byId('Nombre').value || '').trim();
+        if(!nombre) return false;
+        const n = parseInt(String(byId('Descuento').value || '0'), 10);
+        if(!Number.isFinite(n)) return false;
+        if(n < 0 || n > 100) return false;
+        return true;
+      }
+
+      function borrar(id){
+        if(!confirm('¿Eliminar este cliente?')) return;
+        setLoading(true);
+        runGs('deleteCliente', [id], function(){
+          setLoading(false);
+          showStatus('Cliente eliminado', 'ok');
+          cargar();
+        }, function(){ setLoading(false); });
+      }
+
+      function eliminarActual(){
+        if(!EDIT_ID) return;
+        borrar(EDIT_ID);
+        showList();
+      }
+
+      function guardar(){
+        updateFormState_();
+        if(byId('btnGuardar').disabled) return;
+
+        const payload = {
+          Nombre: titleCaseNombre_(byId('Nombre').value),
+          'Descuento%': Number(parseInt(String(byId('Descuento').value || '0'), 10)) || 0
+        };
+
+        setLoading(true);
+        byId('btnGuardar').disabled = true;
+
+        const done = function(msg){
+          setLoading(false);
+          byId('btnGuardar').disabled = false;
+          showStatus(msg, 'ok');
+          showList();
+          cargar();
+        };
+
+        if(EDIT_ID){
+          runGs('updateCliente', [EDIT_ID, payload], function(){ done('Cliente actualizado'); }, function(){
+            setLoading(false); byId('btnGuardar').disabled = false;
+          });
+        }else{
+          runGs('addCliente', [payload], function(){ done('Cliente creado'); }, function(){
+            setLoading(false); byId('btnGuardar').disabled = false;
+          });
+        }
+      }
+
+      cargar();
+    </script>
+  </body>
+</html>
+

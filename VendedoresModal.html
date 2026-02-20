@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= include('Styles'); ?>
+    <style>
+      /* Ajustes SOLO para el modal de Vendedores (alineado a Productos/Clientes) */
+      body.fp-vend .fp-btn{
+        min-height:44px;
+        padding:12px 16px;
+        border-radius:14px;
+        box-shadow:none;
+        font-weight:normal;
+      }
+      body.fp-vend .fp-btn{
+        background:#f1f5f9;           /* pastel gris */
+        border-color:#cbd5e1;
+        color:#0f172a;
+      }
+      body.fp-vend .fp-btn:hover{ filter:brightness(0.98); border-color:#94a3b8; }
+
+      body.fp-vend .fp-btn-primary{
+        background:#dbeafe;           /* pastel azul */
+        border-color:#93c5fd;
+        color:#1d4ed8;
+      }
+      body.fp-vend .fp-btn-primary:hover{ filter:brightness(0.98); }
+
+      body.fp-vend .fp-btn-danger{
+        background:#fee2e2;           /* pastel rojo */
+        border-color:#fecaca;
+        color:#991b1b;
+      }
+      body.fp-vend .fp-btn-danger:hover{ filter:brightness(0.98); }
+
+      body.fp-vend .fp-table .fp-btn{ min-width:110px; }
+      body.fp-vend .fp-header .fp-btn{ min-width:120px; }
+      body.fp-vend .fp-table td:last-child{ text-align:right; }
+
+      body.fp-vend .fp-help.fp-err{
+        display:none;
+        color:#b91c1c;
+        margin-top:6px;
+        font-weight:normal;
+      }
+    </style>
+  </head>
+  <body class="fp-vend">
+    <div class="fp-wrap">
+      <div class="fp-header">
+        <div>
+          <div class="fp-title">Repartidores</div>
+          <div class="fp-subtitle">Agrega o modifica tus repartidores</div>
+        </div>
+        <div class="fp-row">
+          <button class="fp-btn fp-btn-primary" id="btnNuevo" type="button" onclick="nuevo()">Nuevo</button>
+          <button class="fp-btn" id="btnRefrescar" type="button" onclick="cargar()">Refrescar</button>
+        </div>
+      </div>
+
+      <div class="fp-card" id="viewList">
+        <table class="fp-table" id="tbl">
+          <thead>
+            <tr>
+              <th>Nombre</th>
+              <th style="width:260px; text-align:right">Acciones</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="fp-card" id="viewEdit" style="display:none">
+        <div class="fp-grid">
+          <div class="fp-col">
+            <label>Nombre</label>
+            <input id="Nombre" type="text" autocomplete="off" oninput="sanitizeNombreInput_(this); updateFormState_()" />
+            <div class="fp-help fp-err" id="nombreDupWarn">Ya existe un repartidor con ese nombre.</div>
+          </div>
+        </div>
+
+        <div class="fp-actions">
+          <button class="fp-btn" type="button" onclick="cancelar()">Volver</button>
+          <button class="fp-btn fp-btn-danger" type="button" id="btnEliminar" onclick="eliminarActual()" style="display:none">Eliminar</button>
+          <button class="fp-btn fp-btn-primary" type="button" id="btnGuardar" onclick="guardar()" disabled>Guardar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="fp-overlay" id="fpOverlay"><div class="fp-loader"></div></div>
+    <div class="fp-toast" id="fpToast"><div class="t">Avícola Baccaro</div><div class="m"></div></div>
+
+    <?!= include('ClientUtils'); ?>
+    <script>
+      let LIST = [];
+      let EDIT_ID = null;
+
+      function byId(id){ return document.getElementById(id); }
+
+      function showList(){
+        byId('viewList').style.display = '';
+        byId('viewEdit').style.display = 'none';
+        updateHeaderButtons_();
+      }
+      function showEdit(){
+        byId('viewList').style.display = 'none';
+        byId('viewEdit').style.display = '';
+        updateHeaderButtons_();
+        updateFormState_();
+      }
+
+      function updateHeaderButtons_(){
+        const btnNuevo = byId('btnNuevo');
+        if(!btnNuevo) return;
+        const creatingNew = (byId('viewEdit').style.display !== 'none') && (EDIT_ID === null);
+        btnNuevo.style.display = creatingNew ? 'none' : '';
+      }
+
+      function cargar(){
+        setLoading(true);
+        runGs('listVendedores', [], function(res){
+          setLoading(false);
+          LIST = res.data || [];
+          render();
+        }, function(){ setLoading(false); });
+      }
+
+      function escapeHtml(s){
+        return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
+      }
+
+      function render(){
+        const tb = byId('tbl').querySelector('tbody');
+        tb.innerHTML = '';
+        LIST.forEach(v => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>${escapeHtml(v.Nombre || '')}</td>
+            <td>
+              <button class="fp-btn" onclick="editar('${v.ID}')">Editar</button>
+              <button class="fp-btn fp-btn-danger" onclick="borrar('${v.ID}')">Eliminar</button>
+            </td>
+          `;
+          tb.appendChild(tr);
+        });
+      }
+
+      function nuevo(){
+        EDIT_ID = null;
+        byId('Nombre').value = '';
+        byId('btnEliminar').style.display = 'none';
+        showEdit();
+      }
+
+      function editar(id){
+        const v = LIST.find(x => x.ID === id);
+        if(!v){ showStatus('Repartidor no encontrado', 'bad'); return; }
+        EDIT_ID = id;
+        byId('Nombre').value = v.Nombre || '';
+        byId('btnEliminar').style.display = '';
+        showEdit();
+      }
+
+      function cancelar(){ showList(); }
+
+      function borrar(id){
+        if(!confirm('¿Eliminar este repartidor?')) return;
+        setLoading(true);
+        runGs('deleteVendedor', [id], function(){
+          setLoading(false);
+          showStatus('Repartidor eliminado', 'ok');
+          cargar();
+        }, function(){ setLoading(false); });
+      }
+
+      function eliminarActual(){
+        if(!EDIT_ID) return;
+        borrar(EDIT_ID);
+        showList();
+      }
+
+      function sanitizeNombreInput_(el){
+        if(!el) return;
+        el.value = String(el.value || '').replace(/^\s+/g, '').replace(/\s{2,}/g, ' ');
+      }
+
+      function titleCaseNombre_(s){
+        const cleaned = String(s || '').trim().replace(/\s{2,}/g, ' ');
+        if(!cleaned) return '';
+        return cleaned.split(' ').map(w => {
+          const ww = String(w || '');
+          if(!ww) return '';
+          const parts = ww.split(/([-’'])/);
+          return parts.map(p => {
+            if(p === '-' || p === '\'' || p === '’') return p;
+            const low = p.toLowerCase();
+            return low.charAt(0).toUpperCase() + low.slice(1);
+          }).join('');
+        }).join(' ');
+      }
+
+      function normalizeKey_(s){
+        return String(s || '').toLowerCase().replace(/\s+/g, '').trim();
+      }
+
+      function setWarn_(id, on){
+        const el = byId(id);
+        if(!el) return;
+        el.style.display = on ? '' : 'none';
+      }
+
+      function updateFormState_(){
+        const nombre = String(byId('Nombre').value || '').trim();
+        const nombreKey = normalizeKey_(nombre);
+        const dupNombre = nombreKey && LIST.some(x => x.ID !== EDIT_ID && normalizeKey_(x.Nombre) === nombreKey);
+
+        setWarn_('nombreDupWarn', dupNombre);
+        const ok = !!nombre && !dupNombre;
+        byId('btnGuardar').disabled = !ok;
+      }
+
+      function guardar(){
+        updateFormState_();
+        if(byId('btnGuardar').disabled) return;
+
+        const payload = {
+          Nombre: titleCaseNombre_(byId('Nombre').value),
+        };
+
+        setLoading(true);
+        byId('btnGuardar').disabled = true;
+
+        const done = function(msg){
+          setLoading(false);
+          byId('btnGuardar').disabled = false;
+          showStatus(msg, 'ok');
+          showList();
+          cargar();
+        };
+
+        if(EDIT_ID){
+          runGs('updateVendedor', [EDIT_ID, payload], function(){ done('Repartidor actualizado'); }, function(){
+            setLoading(false); byId('btnGuardar').disabled = false;
+          });
+        }else{
+          runGs('addVendedor', [payload], function(){ done('Repartidor creado'); }, function(){
+            setLoading(false); byId('btnGuardar').disabled = false;
+          });
+        }
+      }
+
+      cargar();
+    </script>
+  </body>
+</html>
+

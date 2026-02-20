@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= include('Styles'); ?>
+  </head>
+  <body>
+    <div class="fp-wrap">
+      <div class="fp-header">
+        <div>
+          <div class="fp-title">Registrar venta</div>
+          <div class="fp-subtitle">Completa todos los campos para registrar la venta</div>
+        </div>
+      </div>
+
+      <div class="fp-card">
+        <div class="fp-grid">
+          <div class="fp-col">
+            <label>Cliente</label>
+            <select id="cliente" required></select>
+          </div>
+          <div class="fp-col">
+            <label>Vehículo</label>
+            <select id="vehiculo" required></select>
+          </div>
+        </div>
+
+        <div class="fp-card" style="margin-top:10px; background:rgba(15,23,42,.02); border:1px solid rgba(15,23,42,.08)">
+          <div class="fp-title" style="font-size:14px">Productos</div>
+          <div class="fp-grid" style="margin-top:8px">
+            <div class="fp-col">
+              <label>Lista de precios</label>
+              <div id="priceTierRadios" class="fp-radios" style="grid-template-columns: 1fr 1fr 1fr;"></div>
+              <div class="fp-help">Elegí qué precio aplicar a toda la venta.</div>
+            </div>
+          </div>
+          <div class="fp-grid" style="margin-top:8px">
+          <div class="fp-col">
+            <label>Producto</label>
+              <select id="producto" required></select>
+            <div class="fp-help" id="prodMeta"></div>
+          </div>
+          <div class="fp-col">
+            <label>Cantidad</label>
+              <input id="cantidad" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej: 2.50" />
+              <div class="fp-help" id="stockWarn" style="display:none; margin-top:6px; color:#b91c1c; font-weight:800">Se superó el stock disponible</div>
+              <div class="fp-row" style="margin-top:8px; gap:8px">
+                <button class="fp-btn fp-btn-primary" id="btnAddItem" type="button" onclick="addItem()" disabled>Agregar</button>
+                <span class="fp-badge" id="cartCount">0 ítems</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="cartBox" style="margin-top:10px"></div>
+        </div>
+
+        <div class="fp-card" id="pagoSection" style="margin-top:10px; background:rgba(15,23,42,.02); border:1px solid rgba(15,23,42,.08); display:none">
+          <div class="fp-title" style="font-size:14px">Pago</div>
+
+          <div class="fp-help">Elegí 1 forma de pago. Si marcás <b>Mixto</b>, podés combinar métodos.</div>
+
+          <div id="payModeRadios" class="fp-radios" style="margin-top:8px"></div>
+
+          <div id="mixtoBox" style="display:none; margin-top:10px">
+            <div class="fp-title" style="font-size:13px">Mixto: seleccioná métodos</div>
+            <div class="fp-help">Debés seleccionar al menos 1 método.</div>
+            <div id="mixtoChecks" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:6px"></div>
+          </div>
+
+          <div id="pagosBox" style="margin-top:10px"></div>
+          <div class="fp-row" id="editMontosRow" style="margin-top:12px; justify-content:flex-end; display:none">
+            <button class="fp-btn" type="button" onclick="openMontoModal()">Editar montos</button>
+          </div>
+
+          <div id="mpExtra" style="display:none; margin-top:12px">
+            <div class="fp-row" style="gap:12px; align-items:center; justify-content:space-between">
+              <div class="fp-row" style="gap:12px; align-items:center">
+                <button class="fp-btn fp-btn-primary" id="mpUploadBtn" type="button" onclick="triggerComprobante()">Subir comprobante Mercado Pago</button>
+              </div>
+              <span class="fp-badge" id="mpStatus">Sin comprobante</span>
+            </div>
+            <form id="cmpForm" style="display:none">
+              <input type="hidden" id="cmpFileName" name="fileName" value="" />
+              <input type="file" id="cmpFile" name="myFile" accept="image/*,application/pdf" />
+            </form>
+          </div>
+          <div class="fp-help" id="paySumWarn" style="display:none; margin-top:10px; color:#b91c1c; font-weight:800"></div>
+        </div>
+
+        <div class="fp-grid" style="margin-top:10px">
+          <div class="fp-col">
+            <label>Total estimado</label>
+            <input id="totalEst" type="text" disabled />
+            <div class="fp-help" id="diffInfo"></div>
+          </div>
+          <div class="fp-col"></div>
+        </div>
+
+        <div class="fp-actions">
+          <button class="fp-btn" onclick="google.script.host.close()">Cancelar</button>
+          <button class="fp-btn fp-btn-primary" id="btnGuardar" onclick="guardar()">Guardar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="fp-overlay" id="fpOverlay"><div class="fp-loader"></div></div>
+    <div class="fp-toast" id="fpToast"><div class="t">Avícola Baccaro</div><div class="m"></div></div>
+    <div class="fp-overlay" id="montoModal" style="display:none; align-items:center; justify-content:center; padding:18px">
+      <div class="fp-card" style="width:100%; max-width:720px">
+        <div class="fp-row" style="justify-content:space-between; align-items:center">
+          <div>
+            <div class="fp-title" style="font-size:14px">Editar montos</div>
+            <div class="fp-help" style="margin-top:6px">La suma debe coincidir con el total para habilitar “Guardar”.</div>
+          </div>
+          <button class="fp-btn" type="button" onclick="closeMontoModal()">Cerrar</button>
+        </div>
+        <div id="montoModalBody" style="margin-top:12px"></div>
+        <div class="fp-help" id="montoModalInfo" style="margin-top:10px"></div>
+        <div class="fp-row" style="margin-top:14px; gap:12px; justify-content:flex-end">
+          <button class="fp-btn" type="button" onclick="resetMontos()">Reparto automático</button>
+          <button class="fp-btn fp-btn-primary" id="montoApplyBtn" type="button" onclick="applyMontoModal()" disabled>Aplicar</button>
+        </div>
+      </div>
+    </div>
+
+    <?!= include('ClientUtils'); ?>
+    <style>
+      /* Radios estilo "app" (similar a MobileApp) */
+      .fp-radios{
+        display:grid;
+        grid-template-columns: 1fr 1fr;
+        gap:10px;
+      }
+      .fp-radio-item{
+        display:flex;
+        align-items:center;
+        gap:10px;
+        padding:10px 12px;
+        border:1px solid rgba(15,23,42,.12);
+        border-radius:14px;
+        background:#ffffff;
+        width:100%;
+      }
+      .fp-radio-item input[type="radio"]{
+        width:18px;
+        height:18px;
+        accent-color:#2563eb;
+        flex: 0 0 auto;
+      }
+      .fp-radio-item .lbl{
+        font-weight:800;
+        color:#0f172a;
+      }
+      .fp-check-item{
+        display:flex;
+        align-items:center;
+        gap:8px;
+        padding:8px 10px;
+        border:1px solid rgba(15,23,42,.12);
+        border-radius:999px;
+        background:#ffffff;
+      }
+      .fp-check-item input{ width:16px; height:16px; accent-color:#2563eb; }
+
+      /* Placeholder visual SOLO cuando el select está vacío (required + value="") */
+      select{ color:#0f172a; }
+      select:invalid{ color:#94a3b8; } /* gris clarito */
+      option{ color:#0f172a; }
+      option[disabled]{ color:#94a3b8; }
+
+      /* Badge de carrito: rojo pastel si 0, verde si >=1 */
+      .fp-badge.fp-badge-soft-red{
+        background:#fee2e2;
+        color:#991b1b;
+        border:1px solid rgba(153,27,27,.18);
+      }
+      .fp-badge.fp-badge-soft-green{
+        background:#dcfce7;
+        color:#166534;
+        border:1px solid rgba(22,101,52,.18);
+      }
+    </style>
+    <script>
+      let BOOT = { productos:[], clientes:[], vehiculos:[], paymentMethods:[] };
+      let CART = [];   // [{ProductoID, Cantidad}]
+      let payMode = ''; // 'Efectivo' | 'Cheque' | 'Mercado Pago' | 'Mixto'
+      let priceTier = 'minorista'; // 'minorista' | 'mayorista' | 'especial'
+      let comprobanteUrl = '';
+      let manualPagos = null; // null => reparto automático; o [{FormaPago, Monto}]
+
+      function opt(value, label){
+        const o = document.createElement('option');
+        o.value = value;
+        o.textContent = label;
+        // Placeholder: si value es vacío, lo dejamos como opción inválida (gris) y no seleccionable luego.
+        if(String(value) === ''){
+          o.disabled = true;
+          o.selected = true;
+          o.hidden = true; // no mostrar en el dropdown al abrir
+        }
+        return o;
+      }
+
+      function byId(id){ return document.getElementById(id); }
+      function money(n){ const x = Number(n||0); return isFinite(x) ? Math.round(x*100)/100 : 0; }
+      function isMercadoPago(v){
+        const s = String(v||'').toLowerCase().replace(/\s+/g,'');
+        return s === 'mercadopago' || s === 'mercado_pago' || s === 'mp';
+      }
+
+      function sanitizeMoneyInput_(el){
+        if(!el) return;
+        let s = String(el.value || '');
+        s = s.replace(/,/g, '.').replace(/[+\-]/g, '');
+        s = s.replace(/[^\d.]/g, '');
+        const parts = s.split('.');
+        if(parts.length > 2) s = parts[0] + '.' + parts.slice(1).join('');
+        const p = s.split('.');
+        if(p.length === 2) s = p[0] + '.' + p[1].slice(0, 2);
+        el.value = s;
+      }
+
+      function sanitizeKgInput_(el){
+        if(!el) return;
+        let s = String(el.value ?? '');
+        s = s.replace(/,/g, '.').replace(/[^\d.]/g, '');
+        const parts = s.split('.');
+        if(parts.length > 2) s = parts[0] + '.' + parts.slice(1).join('');
+        const p = s.split('.');
+        if(p.length === 2) s = p[0] + '.' + p[1].slice(0, 3);
+        // Evita números enormes por pegado accidental (solo sobre la parte entera)
+        const pp = s.split('.');
+        if(pp[0] && pp[0].length > 9) pp[0] = pp[0].slice(0, 9);
+        el.value = pp.length === 2 ? (pp[0] + '.' + (pp[1] || '')) : pp[0];
+      }
+
+      function parseKg_(v){
+        const s0 = String(v ?? '').trim().replace(/,/g,'.');
+        const cleaned = s0.replace(/[^\d.]/g,'');
+        if(!cleaned) return 0;
+        const parts = cleaned.split('.');
+        const s = (parts.length <= 2) ? cleaned : (parts[0] + '.' + parts.slice(1).join(''));
+        const n = Number(s);
+        return Number.isFinite(n) ? n : 0;
+      }
+
+      function updateMontoModalState_(){
+        const body = byId('montoModalBody');
+        const btn = byId('montoApplyBtn');
+        const info = byId('montoModalInfo');
+        if(!body || !btn) return;
+        const inputs = body.querySelectorAll('input[data-formapago]');
+        const tot = totalCart();
+        let sum = 0;
+        inputs.forEach(function(inp){
+          sanitizeMoneyInput_(inp);
+          sum += money(String(inp.value || '').replace(/,/g,'.'));
+        });
+        sum = money(sum);
+        const diff = money(tot - sum);
+        const ok = Math.abs(diff) <= 0.01;
+        btn.disabled = !ok;
+        if(info){
+          info.textContent = 'Total: ' + formatCurrency(tot) + ' | Suma: ' + formatCurrency(sum);
+          info.style.color = ok ? '#16a34a' : '#b91c1c';
+          info.style.fontWeight = '900';
+        }
+      }
+      function isCheque(v){
+        return String(v||'').trim().toLowerCase() === 'cheque';
+      }
+
+      function bootstrap(){
+        setLoading(true);
+        runGs('getVentaFormBootstrap', [], function(res){
+          setLoading(false);
+          BOOT = res.data || BOOT;
+
+          // Clientes
+          const c = byId('cliente');
+          c.innerHTML = '';
+          c.appendChild(opt('', 'Seleccionar…'));
+          (BOOT.clientes || []).forEach(x => c.appendChild(opt(x.ID, x.Nombre)));
+
+          // Vehículos
+          const v = byId('vehiculo');
+          v.innerHTML = '';
+          v.appendChild(opt('', 'Seleccionar…'));
+          (BOOT.vehiculos || []).forEach(x => v.appendChild(opt(x.ID, x.Placa + (x.Modelo ? ' - ' + x.Modelo : ''))));
+
+          // Productos
+          const p = byId('producto');
+          p.innerHTML = '';
+          p.appendChild(opt('', 'Seleccionar…'));
+          (BOOT.productos || []).forEach(x => p.appendChild(opt(x.ID, x.Nombre)));
+
+          renderPriceTierRadios_();
+
+          // Eventos
+          ['cliente','vehiculo','producto'].forEach(function(id){
+            const el = byId(id);
+            if(!el) return;
+            el.addEventListener('change', function(){
+              syncSelectPlaceholderStyle_();
+              recalc();
+            });
+          });
+          byId('cantidad').addEventListener('input', function(){
+            sanitizeKgInput_(byId('cantidad'));
+            recalc();
+          });
+          byId('cantidad').addEventListener('change', function(){
+            sanitizeKgInput_(byId('cantidad'));
+            recalc();
+          });
+
+          renderCart();
+          renderPagoUI_();
+          syncSelectPlaceholderStyle_();
+          recalc();
+        });
+      }
+      function syncSelectPlaceholderStyle_(){
+        // Deprecated: mantenida por compatibilidad. El placeholder ahora se maneja con CSS (select:invalid).
+      }
+
+
+      function getCliente(id){ return (BOOT.clientes || []).find(x => x.ID === id); }
+      function getProducto(id){ return (BOOT.productos || []).find(x => x.ID === id); }
+
+      function priceTierLabel_(){
+        if(priceTier === 'especial') return 'Especial';
+        if(priceTier === 'mayorista') return 'Mayorista';
+        return 'Minorista';
+      }
+
+      function getPrecioUnit_(prod){
+        if(!prod) return 0;
+        const tier = String(priceTier || 'minorista');
+        let pu = 0;
+        if(tier === 'especial') pu = Number(prod.PrecioEspecial ?? prod.PrecioUnitario ?? 0);
+        else if(tier === 'mayorista') pu = Number(prod.PrecioMayorista ?? prod.PrecioUnitario ?? 0);
+        else pu = Number(prod.PrecioMinorista ?? prod.PrecioUnitario ?? 0);
+        if(!isFinite(pu) || pu < 0) pu = 0;
+        return pu;
+      }
+
+      function renderPriceTierRadios_(){
+        const box = byId('priceTierRadios');
+        if(!box) return;
+        const items = [
+          { v:'minorista', t:'Minorista' },
+          { v:'mayorista', t:'Mayorista' },
+          { v:'especial', t:'Especial' },
+        ];
+        box.innerHTML = items.map(it => `
+          <label class="fp-radio-item" style="cursor:pointer">
+            <input type="radio" name="priceTier" value="${it.v}" ${String(priceTier)===String(it.v)?'checked':''} onchange="onPriceTierChange_(this.value)" />
+            <span class="lbl">${it.t}</span>
+          </label>
+        `).join('');
+      }
+
+      function onPriceTierChange_(v){
+        priceTier = String(v || 'minorista');
+        recalc();
+        renderCart();
+      }
+
+      function totalCart(){
+        const cli = getCliente(byId('cliente').value);
+        const descPct = cli ? Number(cli['Descuento%'] || 0) : 0;
+        let tot = 0;
+        CART.forEach(it=>{
+          const prod = getProducto(it.ProductoID);
+          if(!prod) return;
+          const pu = getPrecioUnit_(prod);
+          const cant = Number(it.Cantidad || 0);
+          const desc = pu * (descPct/100) * cant;
+          tot += (pu * cant) - desc;
+        });
+        return money(tot);
+      }
+
+      function recalc(){
+        const prod = getProducto(byId('producto').value);
+        const cli = getCliente(byId('cliente').value);
+        // Cantidad: entero >= 0
+        const cant = parseKg_(byId('cantidad').value);
+
+        if(prod){
+          const stock = Number(prod.Stock || 0);
+          const pu = getPrecioUnit_(prod);
+          byId('prodMeta').textContent = `Stock: ${stock.toFixed(2)} Kg | ${priceTierLabel_()}: ${formatCurrency(pu)}`;
+          const descPct = cli ? Number(cli['Descuento%'] || 0) : 0;
+          const desc = pu * (descPct/100) * cant;
+          const total = (pu * cant) - desc;
+          // Total estimado global del carrito
+          byId('totalEst').value = formatCurrency(totalCart());
+        }else{
+          byId('prodMeta').textContent = '';
+          byId('totalEst').value = formatCurrency(totalCart());
+        }
+
+        updateAddButtonState_();
+
+        const pagos = computePagos_();
+        const sumPagos = money(pagos.reduce((acc,p)=>acc+money(p.Monto),0));
+        const diff = money(totalCart() - sumPagos);
+        // No mostramos "Pagos OK" para evitar ruido visual.
+        byId('diffInfo').textContent = diff === 0 ? '' : `Falta asignar: ${formatCurrency(diff)}`;
+        renderPagosPreview_(pagos);
+        updateMpUi_();
+        updateEditMontosVisibility_();
+        updateGuardarState_();
+      }
+
+      function updateAddButtonState_(){
+        const btn = byId('btnAddItem');
+        if(!btn) return;
+        const prod = getProducto(byId('producto').value);
+        const stock = prod ? Number(prod.Stock || 0) : 0;
+        const cant = parseKg_(byId('cantidad').value);
+        const ok = !!prod && Number.isFinite(cant) && cant > 0 && cant <= stock;
+        btn.disabled = !ok;
+
+        const warn = byId('stockWarn');
+        if(warn){
+          const show = !!prod && Number.isFinite(cant) && cant > stock;
+          warn.style.display = show ? '' : 'none';
+        }
+      }
+
+      function getSelectedPaymentMethods_(){
+        const mode = String(payMode || '').trim();
+        if(mode && mode !== 'Mixto') return [mode];
+        if(mode !== 'Mixto') return [];
+        const checks = document.querySelectorAll('input[name="mixtoPay"]:checked');
+        const arr = [];
+        checks.forEach(ch => { if(ch && ch.value) arr.push(String(ch.value)); });
+        return arr;
+      }
+
+      function splitTotal_(total, methods){
+        const t = money(total);
+        const ms = (methods || []).slice();
+        if(!ms.length) return [];
+        if(ms.length === 1) return [{ FormaPago: ms[0], Monto: t }];
+
+        // Reparto parejo, redondeando a centavos, resto a los primeros (orden estable)
+        const cents = Math.round(t * 100);
+        const n = ms.length;
+        if(cents < n) return []; // no se puede repartir al menos $0.01 cada uno
+        const base = Math.floor(cents / n); // en centavos
+        let rem = cents - (base * n);
+        const out = [];
+        for(let i=0;i<n;i++){
+          const extra = rem > 0 ? 1 : 0;
+          if(rem > 0) rem--;
+          out.push({ FormaPago: ms[i], Monto: (base + extra) / 100 });
+        }
+        return out;
+      }
+
+      function computePagos_(){
+        const tot = totalCart();
+        const methods = getSelectedPaymentMethods_();
+        // Orden estable para el split
+        const order = ['Efectivo','Cheque','Mercado Pago'];
+        const normalized = order.filter(x => methods.includes(x));
+        // Si eligieron algo fuera de order (por config), lo agregamos al final
+        methods.forEach(m => { if(!normalized.includes(m)) normalized.push(m); });
+        if(Array.isArray(manualPagos) && manualPagos.length){
+          const sel = new Set(normalized.map(x=>String(x)));
+          const man = new Set(manualPagos.map(x=>String(x && x.FormaPago)));
+          let ok = (sel.size === man.size);
+          if(ok){
+            sel.forEach(x => { if(!man.has(x)) ok = false; });
+          }
+          if(ok){
+            return manualPagos.map(p => ({ FormaPago: String(p.FormaPago), Monto: money(p.Monto) }));
+          }
+        }
+        return splitTotal_(tot, normalized);
+      }
+
+      function renderPagoUI_(){
+        // Radios 4 opciones (las 3 + Mixto)
+        const box = byId('payModeRadios');
+        box.innerHTML = '';
+        const options = ['Efectivo', 'Cheque', 'Mercado Pago', 'Mixto'];
+        options.forEach(function(m){
+          const item = document.createElement('label');
+          item.className = 'fp-radio-item';
+          item.innerHTML = '<input type="radio" name="payMode" value="'+m+'"><span class="lbl">'+m+'</span>';
+          box.appendChild(item);
+        });
+
+        box.querySelectorAll('input[name="payMode"]').forEach(function(r){
+          r.addEventListener('change', function(){
+            payMode = String(r.value || '');
+              manualPagos = null;
+            // Si salimos de MP, reseteamos comprobante
+            if(!isMercadoPagoIncluded_()){
+              comprobanteUrl = '';
+              setMpUiLoaded_(false);
+            }
+            updateMixtoUi_();
+            recalc();
+          });
+        });
+
+        // Checklist mixto (solo 3 métodos reales)
+        const ck = byId('mixtoChecks');
+        ck.innerHTML = '';
+        ['Efectivo','Cheque','Mercado Pago'].forEach(function(m){
+          const lab = document.createElement('label');
+          lab.className = 'fp-check-item';
+          lab.innerHTML = '<input type="checkbox" name="mixtoPay" value="'+m+'"><span>'+m+'</span>';
+          ck.appendChild(lab);
+        });
+        ck.querySelectorAll('input[name="mixtoPay"]').forEach(function(ch){
+          ch.addEventListener('change', function(){
+            manualPagos = null;
+            if(!isMercadoPagoIncluded_()){
+              comprobanteUrl = '';
+              setMpUiLoaded_(false);
+            }
+            updateMpUi_();
+            recalc();
+          });
+        });
+
+        updateMixtoUi_();
+
+        // Bind upload
+        const cmpFile = byId('cmpFile');
+        if(cmpFile && !cmpFile.dataset.bound){
+          cmpFile.dataset.bound = '1';
+          cmpFile.addEventListener('change', function(){
+            const f = cmpFile.files && cmpFile.files[0];
+            if(!f) return;
+            if(!isMercadoPagoIncluded_()){
+              showStatus('Seleccioná Mercado Pago (solo o en mixto) para subir comprobante', 'warn');
+              cmpFile.value = '';
+              return;
+            }
+            setLoading(true);
+            showStatus('Subiendo comprobante…', 'warn');
+            const form = document.getElementById('cmpForm');
+            const hiddenName = document.getElementById('cmpFileName');
+            if(hiddenName){
+              const safeOrig = String(f.name || 'archivo').replace(/[^\w.\-]+/g,'_');
+              hiddenName.value = 'comprobante_' + Date.now() + '_' + safeOrig;
+            }
+            google.script.run
+              .withSuccessHandler(function(res){
+                setLoading(false);
+                cmpFile.value = '';
+                if(res && res.success && res.data && res.data.url){
+                  comprobanteUrl = res.data.url;
+                  setMpUiLoaded_(true);
+                  showStatus('Comprobante cargado', 'ok');
+                }else{
+                  showStatus((res && res.message) ? res.message : 'Error subiendo comprobante', 'bad');
+                }
+              })
+              .withFailureHandler(function(err){
+                setLoading(false);
+                cmpFile.value = '';
+                showStatus((err && err.message) ? err.message : String(err), 'bad');
+              })
+              .uploadComprobanteForm(form);
+          });
+        }
+      }
+
+      function updateMixtoUi_(){
+        const mb = byId('mixtoBox');
+        if(!mb) return;
+        mb.style.display = (String(payMode) === 'Mixto') ? '' : 'none';
+        updateEditMontosVisibility_();
+      }
+
+      function isMercadoPagoIncluded_(){
+        return getSelectedPaymentMethods_().some(m => isMercadoPago(m));
+      }
+
+      function setMpUiLoaded_(loaded){
+        const btn = byId('mpUploadBtn');
+        const st = byId('mpStatus');
+        if(btn) btn.style.display = loaded ? 'none' : '';
+        if(st){
+          st.textContent = loaded ? 'Comprobante cargado' : 'Sin comprobante';
+          st.classList.remove('fp-badge-soft-green');
+          if(loaded) st.classList.add('fp-badge-soft-green');
+        }
+      }
+
+      function shouldShowEditMontos_(){
+        if(String(payMode) !== 'Mixto') return false;
+        return getSelectedPaymentMethods_().length >= 2;
+      }
+
+      function updateEditMontosVisibility_(){
+        const row = byId('editMontosRow');
+        if(!row) return;
+        const show = shouldShowEditMontos_();
+        row.style.display = show ? '' : 'none';
+        if(!show) manualPagos = null;
+      }
+
+      function updateMpUi_(){
+        const mp = byId('mpExtra');
+        if(!mp) return;
+        mp.style.display = isMercadoPagoIncluded_() ? '' : 'none';
+      }
+
+      function renderPagosPreview_(pagos){
+        const box = byId('pagosBox');
+        if(!box) return;
+        const methods = getSelectedPaymentMethods_();
+        if(!methods.length){
+          // Evita duplicar mensaje: el aviso rojo (paySumWarn) ya guía al usuario.
+          box.innerHTML = '';
+          return;
+        }
+        if(String(payMode) === 'Mixto' && methods.length < 2){
+          box.innerHTML = '<div class="fp-help">En Mixto, seleccioná al menos dos métodos.</div>';
+          return;
+        }
+        if(!pagos.length){
+          box.innerHTML = '<div class="fp-help">No se pudo calcular el reparto (total muy bajo).</div>';
+          return;
+        }
+        let html = '<div style="overflow:auto"><table style="width:100%; border-collapse:collapse">';
+        html += '<tr><th style="text-align:left; padding:6px 4px">Forma de pago</th><th style="text-align:right; padding:6px 4px">Monto</th></tr>';
+        (pagos || []).forEach(function(p){
+          html += '<tr style="border-top:1px solid rgba(15,23,42,.10)">';
+          html += '<td style="padding:6px 4px">'+String(p.FormaPago)+'</td>';
+          html += '<td style="padding:6px 4px; text-align:right">'+formatCurrency(money(p.Monto))+'</td>';
+          html += '</tr>';
+        });
+        html += '</table></div>';
+        box.innerHTML = html;
+      }
+
+      function updateGuardarState_(){
+        const btn = byId('btnGuardar');
+        if(!btn) return;
+        const warn = byId('paySumWarn');
+        const tot = totalCart();
+        const pagos = computePagos_();
+        const sum = money(pagos.reduce((acc,p)=>acc+money(p.Monto),0));
+        const diff = money(tot - sum);
+        const hasPayMode = !!payMode;
+        const okMixto = (payMode !== 'Mixto') || (getSelectedPaymentMethods_().length >= 2);
+        const ok = hasPayMode && okMixto && diff === 0;
+        btn.disabled = !ok;
+        if(warn){
+          if(!hasPayMode){
+            warn.style.display = '';
+            warn.textContent = 'Selecciona al menos una forma de pago';
+          } else if(!okMixto){
+            warn.style.display = '';
+            warn.textContent = 'En Mixto, selecciona al menos dos formas de pago';
+          } else if(diff !== 0){
+            warn.style.display = '';
+            warn.textContent = 'Montos inválidos: falta/sobra ' + formatCurrency(Math.abs(diff)) + ' (editá montos).';
+          } else {
+            warn.style.display = 'none';
+            warn.textContent = '';
+          }
+        }
+      }
+
+      function openMontoModal(){
+        const modal = byId('montoModal');
+        const body = byId('montoModalBody');
+        if(!modal || !body) return;
+        if(!payMode){ showStatus('Seleccioná forma de pago', 'bad'); return; }
+        if(payMode !== 'Mixto'){ showStatus('Editar montos sólo aplica en pago Mixto', 'warn'); return; }
+        const methods = getSelectedPaymentMethods_();
+        if(methods.length < 2){ showStatus('Seleccioná 2 o más métodos para editar montos', 'bad'); return; }
+        const pagos = computePagos_();
+        let html = '<div style="display:flex; flex-direction:column; gap:10px">';
+        pagos.forEach(function(p){
+          html += '<div class="fp-row" style="gap:12px; align-items:center; justify-content:space-between; border:1px solid rgba(15,23,42,.10); border-radius:14px; padding:10px">';
+          html += '<div style="font-weight:900; color:#0f172a">'+String(p.FormaPago)+'</div>';
+          html += '<input data-formapago="'+String(p.FormaPago).replace(/"/g,'&quot;')+'" type="text" inputmode="decimal" autocomplete="off" oninput="sanitizeMoneyInput_(this); updateMontoModalState_()" style="width:46%" value="'+String(money(p.Monto).toFixed(2))+'">';
+          html += '</div>';
+        });
+        html += '</div>';
+        body.innerHTML = html;
+        modal.style.display = 'flex';
+        updateMontoModalState_();
+      }
+
+      function closeMontoModal(){
+        const modal = byId('montoModal');
+        if(modal) modal.style.display = 'none';
+      }
+
+      function applyMontoModal(){
+        updateMontoModalState_();
+        const applyBtn = byId('montoApplyBtn');
+        if(applyBtn && applyBtn.disabled){
+          showStatus('La suma de montos debe coincidir con el total', 'bad');
+          return;
+        }
+        const body = byId('montoModalBody');
+        if(!body) return;
+        const inputs = body.querySelectorAll('input[data-formapago]');
+        const arr = [];
+        inputs.forEach(function(inp){
+          const fp = inp.getAttribute('data-formapago') || '';
+          const m = Math.max(0, money(String(inp.value || '').replace(/,/g,'.')));
+          arr.push({ FormaPago: fp, Monto: m });
+        });
+        manualPagos = arr;
+        closeMontoModal();
+        recalc();
+      }
+
+      function resetMontos(){
+        manualPagos = null;
+        closeMontoModal();
+        recalc();
+      }
+
+      function triggerComprobante(){
+        if(!isMercadoPagoIncluded_()){
+          showStatus('Seleccioná Mercado Pago (solo o en mixto) para subir comprobante', 'warn');
+          return;
+        }
+        byId('cmpFile').click();
+      }
+
+      function addItem(){
+        const pid = byId('producto').value;
+        sanitizeKgInput_(byId('cantidad'));
+        const cant = parseKg_(byId('cantidad').value);
+        if(!pid){ showStatus('Seleccioná un producto', 'bad'); return; }
+        if(!cant || cant <= 0){ showStatus('Ingresá una cantidad válida', 'bad'); return; }
+        const prod = getProducto(pid);
+        const stock = prod ? Number(prod.Stock || 0) : 0;
+        if(cant > stock){ showStatus(`Stock insuficiente. Stock actual: ${stock.toFixed(2)} Kg`, 'bad'); return; }
+
+        const existing = CART.find(x=>x.ProductoID===pid);
+        if(existing) existing.Cantidad = Number(existing.Cantidad||0) + cant;
+        else CART.push({ ProductoID: pid, Cantidad: cant });
+
+        byId('cantidad').value = '';
+        renderCart();
+        recalc();
+      }
+
+      function removeItem(pid){
+        CART = CART.filter(x=>x.ProductoID!==pid);
+        renderCart();
+        recalc();
+      }
+
+      function renderCart(){
+        const badge = byId('cartCount');
+        if(badge){
+          badge.textContent = CART.length + (CART.length===1 ? ' ítem' : ' ítems');
+          badge.classList.remove('fp-badge-soft-red', 'fp-badge-soft-green');
+          badge.classList.add(CART.length ? 'fp-badge-soft-green' : 'fp-badge-soft-red');
+        }
+
+        // Mostrar/ocultar sección Pago según carrito
+        const pago = byId('pagoSection');
+        if(pago) {
+          const show = CART.length > 0;
+          pago.style.display = show ? '' : 'none';
+        }
+
+        const box = byId('cartBox');
+        if(!CART.length){
+          box.innerHTML = '<div class="fp-help">Sin productos todavía.</div>';
+          return;
+        }
+        const cli = getCliente(byId('cliente').value);
+        const descPct = cli ? Number(cli['Descuento%'] || 0) : 0;
+        let html = '<div style="overflow:auto"><table style="width:100%; border-collapse:collapse">';
+        html += '<tr><th style="text-align:left; padding:6px 4px">Producto</th><th style="text-align:right; padding:6px 4px">Cant</th><th style="text-align:right; padding:6px 4px">Total</th><th></th></tr>';
+        CART.forEach(it=>{
+          const prod = getProducto(it.ProductoID);
+          const name = prod ? String(prod.Nombre||it.ProductoID) : it.ProductoID;
+          const pu = prod ? getPrecioUnit_(prod) : 0;
+          const cant = Number(it.Cantidad||0);
+          const desc = pu * (descPct/100) * cant;
+          const tot = money((pu*cant) - desc);
+          html += '<tr style="border-top:1px solid rgba(15,23,42,.10)">';
+          html += '<td style="padding:6px 4px">'+name+'</td>';
+          html += '<td style="padding:6px 4px; text-align:right">'+cant+'</td>';
+          html += '<td style="padding:6px 4px; text-align:right">'+formatCurrency(tot)+'</td>';
+          html += '<td style="padding:6px 4px; text-align:right"><button class="fp-btn" type="button" onclick="removeItem(\''+it.ProductoID+'\')">Quitar</button></td>';
+          html += '</tr>';
+        });
+        html += '</table></div>';
+        box.innerHTML = html;
+      }
+
+      function guardar(){
+        const methods = getSelectedPaymentMethods_();
+        if(!payMode){ showStatus('Seleccioná forma de pago', 'bad'); return; }
+        if(payMode === 'Mixto' && methods.length < 2){ showStatus('En Mixto, seleccioná al menos dos métodos', 'bad'); return; }
+
+        const pagos = computePagos_();
+        if(!pagos.length){ showStatus('No se pudo calcular el reparto de pagos', 'bad'); return; }
+        if(isMercadoPagoIncluded_() && !comprobanteUrl){
+          showStatus('Subí el comprobante de Mercado Pago', 'bad');
+          return;
+        }
+
+        // Extra safety: si hay desbalance, no dejamos guardar (y mantenemos el botón deshabilitado por updateGuardarState_)
+        const tot = totalCart();
+        const sum = money(pagos.reduce((acc,p)=>acc+money(p.Monto),0));
+        if(money(tot - sum) !== 0){
+          showStatus('Montos inválidos: la suma debe coincidir con el total', 'bad');
+          return;
+        }
+
+        const payload = {
+          ClienteID: byId('cliente').value,
+          VehiculoID: byId('vehiculo').value,
+          ListaPrecio: priceTier,
+          Items: CART.slice(),
+          Pagos: pagos.map(p=>({
+            FormaPago: p.FormaPago,
+            Monto: money(p.Monto),
+            ComprobanteURL: isMercadoPago(p.FormaPago) ? comprobanteUrl : ''
+          })),
+          ComprobanteURL: comprobanteUrl || ''
+        };
+
+        if(!payload.ClienteID) { showStatus('Seleccioná un cliente', 'bad'); return; }
+        if(!payload.VehiculoID) { showStatus('Seleccioná un vehículo', 'bad'); return; }
+        if(!payload.Items.length) { showStatus('Agregá al menos 1 producto', 'bad'); return; }
+        if(!payload.Pagos.length) { showStatus('Seleccioná forma de pago', 'bad'); return; }
+
+        setLoading(true);
+        byId('btnGuardar').disabled = true;
+        runGs('registrarVenta', [payload], function(res){
+          setLoading(false);
+          byId('btnGuardar').disabled = false;
+          showStatus('Venta registrada. Total: ' + formatCurrency((res.data && res.data.total) || 0), 'ok');
+          closeDialogSoon(1000);
+        }, function(){
+          setLoading(false);
+          byId('btnGuardar').disabled = false;
+        });
+      }
+
+      bootstrap();
+    </script>
+  </body>
+</html>
+

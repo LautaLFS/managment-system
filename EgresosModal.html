@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= include('Styles'); ?>
+    <style>
+      body.fp-egresos .fp-btn{
+        min-height:44px;
+        padding:12px 16px;
+        border-radius:14px;
+        box-shadow:none;
+        font-weight:normal;
+      }
+      body.fp-egresos .fp-btn{
+        background:#f1f5f9;
+        border-color:#cbd5e1;
+        color:#0f172a;
+      }
+      body.fp-egresos .fp-btn:hover{ filter:brightness(0.98); border-color:#94a3b8; }
+      body.fp-egresos .fp-btn-primary{
+        background:#dbeafe;
+        border-color:#93c5fd;
+        color:#1d4ed8;
+      }
+
+      .e-row{ display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
+      .e-field{ display:flex; flex-direction:column; gap:6px; min-width:160px; }
+      .e-field label{ font-size:12px; color:#64748b; }
+      .e-field input{ min-height:42px; border-radius:12px; }
+
+      .e-table-wrap{
+        margin-top:12px;
+        overflow-y:auto;
+        overflow-x:hidden;
+        max-height:480px;
+        border:1px solid rgba(15,23,42,.08);
+        border-radius:14px;
+      }
+      table.e-table{ width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; }
+      table.e-table th, table.e-table td{
+        padding:10px 10px;
+        border-bottom:1px solid rgba(15,23,42,.08);
+        font-size:13px;
+        color:#0f172a;
+        vertical-align:middle;
+      }
+      table.e-table th{
+        position:sticky;
+        top:0;
+        background:rgba(15,23,42,.03);
+        color:#64748b;
+        z-index:1;
+        font-weight:600;
+      }
+      table.e-table tr:hover td{ background:rgba(15,23,42,.01); }
+      .e-muted{ color:#64748b; font-size:12px; }
+
+      .e-mini-btn{
+        padding:8px 10px;
+        border-radius:12px;
+        border:1px solid #93c5fd;
+        background:#dbeafe;
+        cursor:pointer;
+        font-size:12px;
+        font-weight:normal;
+        color:#1d4ed8;
+      }
+      .e-mini-btn:hover{ filter:brightness(0.98); }
+      .e-mini-btn.danger{
+        border-color:#fca5a5;
+        background:#fee2e2;
+        color:#991b1b;
+      }
+
+      /* Columnas */
+      .c-fecha, .c-monto, .c-acc{ text-align:center !important; }
+      .c-fecha, .c-monto{ white-space:nowrap; }
+      .c-cat, .c-desc{
+        text-align:left !important;
+        overflow:hidden;
+        text-overflow:ellipsis;
+        white-space:nowrap;
+      }
+      .c-acc{ white-space:nowrap; }
+
+      /* Modal interno: detalle */
+      .e-modal-backdrop{
+        position:fixed; inset:0;
+        background:rgba(15,23,42,.35);
+        display:none;
+        align-items:center;
+        justify-content:center;
+        padding:18px;
+        z-index:9999;
+      }
+      .e-modal{
+        width:min(560px, 96vw);
+        background:#fff;
+        border-radius:18px;
+        border:1px solid rgba(15,23,42,.10);
+        box-shadow:0 18px 60px rgba(15,23,42,.18);
+        overflow:hidden;
+      }
+      .e-modal .hd{
+        display:flex; justify-content:space-between; align-items:center;
+        padding:14px 16px;
+        border-bottom:1px solid rgba(15,23,42,.08);
+      }
+      .e-modal .bd{ padding:14px 16px; max-height:60vh; overflow:auto; }
+      .e-modal .tt{ font-size:14px; color:#0f172a; }
+      .e-close{
+        border:1px solid rgba(15,23,42,.14);
+        background:#f8fafc;
+        border-radius:12px;
+        padding:8px 10px;
+        cursor:pointer;
+        font-size:12px;
+        color:#0f172a;
+      }
+      .e-close:hover{ filter:brightness(0.98); }
+      .e-kv{ display:grid; grid-template-columns: 120px 1fr; gap:8px 12px; font-size:13px; }
+      .e-kv .k{ color:#64748b; }
+      .e-kv .v{ color:#0f172a; white-space:pre-wrap; word-break:break-word; }
+    </style>
+  </head>
+  <body class="fp-egresos">
+    <div class="fp-wrap">
+      <div class="fp-header">
+        <div>
+          <div class="fp-title">Ver egresos</div>
+          <div class="fp-subtitle">Filtrá por fecha y revisá el detalle de cada egreso.</div>
+        </div>
+      </div>
+
+      <div class="fp-card">
+        <div class="e-row">
+          <div class="e-field">
+            <label>Desde</label>
+            <input id="desde" type="date" />
+          </div>
+          <div class="e-field">
+            <label>Hasta</label>
+            <input id="hasta" type="date" />
+          </div>
+          <div style="flex:1"></div>
+          <button class="fp-btn fp-btn-primary" onclick="cargar()">Refrescar</button>
+        </div>
+
+        <div class="e-table-wrap" style="margin-top:12px">
+          <table class="e-table">
+            <colgroup>
+              <col style="width:14%" />
+              <col style="width:18%" />
+              <col style="width:22%" />
+              <col style="width:34%" />
+              <col style="width:12%" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th class="c-fecha">Fecha</th>
+                <th class="c-monto">Monto</th>
+                <th class="c-cat">Categoría</th>
+                <th class="c-desc">Descripción</th>
+                <th class="c-acc">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="tbEgresos">
+              <tr><td colspan="5" class="e-muted">Cargando…</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="e-muted" id="foot" style="margin-top:10px"></div>
+      </div>
+    </div>
+
+    <div class="fp-overlay" id="fpOverlay"><div class="fp-loader"></div></div>
+    <div class="fp-toast" id="fpToast"><div class="t">Avícola Baccaro</div><div class="m"></div></div>
+
+    <!-- Modal interno: detalle -->
+    <div class="e-modal-backdrop" id="detBackdrop" onclick="closeDetalle_(true)">
+      <div class="e-modal" onclick="event.stopPropagation()">
+        <div class="hd">
+          <div class="tt" id="detTitle">Detalle</div>
+          <button class="e-close" onclick="closeDetalle_()">Cerrar</button>
+        </div>
+        <div class="bd">
+          <div class="e-kv" id="detKv"></div>
+        </div>
+      </div>
+    </div>
+
+    <?!= include('ClientUtils'); ?>
+    <script>
+      let EGRESOS = [];
+
+      function byId(id){ return document.getElementById(id); }
+
+      function escapeHtml_(s){
+        return String(s || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function isoToDia_(iso){
+        // iso: yyyy-mm-dd -> dd/MM/yyyy
+        if(!iso) return '';
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
+        if(!m) return '';
+        return `${m[3]}/${m[2]}/${m[1]}`;
+      }
+
+      function cargar(){
+        setLoading(true);
+        const desde = isoToDia_(byId('desde').value);
+        const hasta = isoToDia_(byId('hasta').value);
+        const filters = { desde, hasta, limit: 600 };
+        runGs('listEgresos', [filters], function(res){
+          EGRESOS = res.data || [];
+          render_();
+          setLoading(false);
+        }, function(){ setLoading(false); });
+      }
+
+      function render_(){
+        const tb = byId('tbEgresos');
+        const foot = byId('foot');
+        if(!EGRESOS.length){
+          tb.innerHTML = '<tr><td colspan="5" class="e-muted">Sin datos</td></tr>';
+          foot.textContent = '';
+          return;
+        }
+        tb.innerHTML = EGRESOS.map(e => {
+          const fecha = escapeHtml_(String(e.Fecha || ''));
+          const monto = formatCurrency(Number(e.Monto || 0));
+          const cat = escapeHtml_(String(e.Categoria || ''));
+          const desc = escapeHtml_(String(e.Descripcion || ''));
+          const row = escapeHtml_(String(e.Row || ''));
+          return `
+            <tr>
+              <td class="c-fecha">${fecha}</td>
+              <td class="c-monto">${monto}</td>
+              <td class="c-cat">${cat}</td>
+              <td class="c-desc" title="${desc}">${desc}</td>
+              <td class="c-acc">
+                <button class="e-mini-btn" onclick="verDetalle_('${row}')">Ver</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+        foot.textContent = `${EGRESOS.length} egreso(s)`;
+      }
+
+      function closeDetalle_(fromBackdrop){
+        if(fromBackdrop === true) { /* allow */ }
+        byId('detBackdrop').style.display = 'none';
+        byId('detKv').innerHTML = '';
+      }
+
+      function verDetalle_(sheetRow){
+        const r = String(sheetRow || '').trim();
+        const e = EGRESOS.find(x => String(x.Row) === r);
+        if(!e) return;
+        byId('detTitle').textContent = `Egreso (${e.Fecha || ''})`;
+        const kv = [
+          ['Fecha', e.Fecha || ''],
+          ['Monto', formatCurrency(Number(e.Monto || 0))],
+          ['Categoría', e.Categoria || ''],
+          ['Descripción', e.Descripcion || ''],
+        ];
+        byId('detKv').innerHTML = kv.map(([k,v]) => `
+          <div class="k">${escapeHtml_(k)}</div>
+          <div class="v">${escapeHtml_(String(v || ''))}</div>
+        `).join('');
+        byId('detBackdrop').style.display = 'flex';
+      }
+
+      cargar();
+    </script>
+  </body>
+</html>
+

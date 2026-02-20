@@ -1,0 +1,66 @@
+<script>
+  /**
+   * Utilidades cliente (HTML Service)
+   * - runGs: wrapper para google.script.run
+   * - showStatus: toast simple
+   * - setLoading: overlay con loader
+   */
+
+  function runGs(fn, args, onSuccess, onError){
+    try{
+      google.script.run
+        .withSuccessHandler(function(res){
+          try{
+            if(!res || typeof res.success === 'undefined'){
+              (onSuccess || function(){})(res);
+              return;
+            }
+            if(res.success){
+              (onSuccess || function(){})(res);
+            }else{
+              showStatus(res.message || 'Error', 'bad');
+              (onError || function(){})(res);
+            }
+          }catch(e){
+            showStatus(e.message || String(e), 'bad');
+            (onError || function(){})(e);
+          }
+        })
+        .withFailureHandler(function(err){
+          const msg = (err && err.message) ? err.message : String(err);
+          showStatus(msg, 'bad');
+          (onError || function(){})(err);
+        })[fn](...((Array.isArray(args) ? args : [args]).filter(a => typeof a !== 'undefined')));
+    }catch(e){
+      showStatus(e.message || String(e), 'bad');
+      (onError || function(){})(e);
+    }
+  }
+
+  function formatCurrency(v){
+    const n = Number(v || 0);
+    return '$' + n.toFixed(2);
+  }
+
+  function showStatus(msg, type){
+    const t = document.getElementById('fpToast');
+    if(!t){ alert(msg); return; }
+    t.className = 'fp-toast fp-show ' + (type || '');
+    t.querySelector('.m').textContent = String(msg || '');
+    clearTimeout(window.__fpToastTimer);
+    window.__fpToastTimer = setTimeout(function(){
+      t.className = 'fp-toast';
+    }, 3200);
+  }
+
+  function setLoading(on){
+    const o = document.getElementById('fpOverlay');
+    if(!o) return;
+    o.className = 'fp-overlay ' + (on ? 'fp-show' : '');
+  }
+
+  function closeDialogSoon(ms){
+    setTimeout(function(){ google.script.host.close(); }, ms || 900);
+  }
+</script>
+

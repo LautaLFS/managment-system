@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= include('Styles'); ?>
+    <style>
+      pre{
+        white-space:pre-wrap;
+        word-break:break-word;
+        background:rgba(255,255,255,.04);
+        border:1px solid rgba(255,255,255,.10);
+        border-radius:14px;
+        padding:12px;
+        color:#e9eefc;
+        font-size:12px;
+        line-height:1.35;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="fp-mobile">
+      <div class="fp-header">
+        <div>
+          <div class="fp-title">Mobile Debug</div>
+          <div class="fp-subtitle">Admin: <?= isAdmin ?> · Allowed: <?= isMobileAllowed ?></div>
+        </div>
+        <span class="fp-badge">Avícola Baccaro</span>
+      </div>
+
+      <div class="fp-card">
+        <div class="fp-help"><b>ADMIN_EMAIL</b>: <?= adminEmail ?></div>
+        <div class="fp-help"><b>MOBILE_ALLOWED_EMAILS</b>: <?= allowedList ?></div>
+        <div class="fp-help"><b>FP_SPREADSHEET_ID (props)</b>: <?= propsSpreadsheetId ?></div>
+      </div>
+
+      <div class="fp-card" style="margin-top:12px">
+        <div class="fp-title" style="font-size:14px">Diagnóstico (JSON)</div>
+        <pre><?= diagJson ?></pre>
+        <div class="fp-help">
+          Si <b>namedRanges</b> aparece en false o los <b>counts</b> son 0, el Web‑App no está viendo la planilla correcta.
+          En ese caso: corré <b>fpInit</b> desde la planilla y luego <b>redeploy</b> el Web‑App (Manage deployments → Edit → Deploy).
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
+
