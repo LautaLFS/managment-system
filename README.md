@@ -4,9 +4,9 @@ Sistema financiero/contable basado en Google Sheets con:
 - **Modales internos** (PC/web) desde el menú **“Avícola Baccaro”**
 - **Web‑App** para **móvil** (`?app=mobile`) y **dashboard** (solo admin)
 - **CRUD** de Productos/Clientes/Vehículos
-- **Ventas** (con control de stock + descuento por cliente especial)
+- **Ventas** (con control de stock)
 - **Egresos**
-- **Imágenes** de productos en Drive (`FinanzasPollos/Productos`)
+- **Imágenes** de productos en Drive (`Avicola Baccaro/Productos`)
 - **Reportes internos** (hoja oculta `Reportes` con fórmulas)
 
 ### Archivos del proyecto

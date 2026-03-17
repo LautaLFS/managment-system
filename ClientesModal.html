@@ -52,11 +52,20 @@
       </div>
 
       <div class="fp-card" id="viewList">
+        <div style="margin-bottom:16px">
+          <input 
+            id="searchInput" 
+            type="text" 
+            placeholder="Buscar cliente..." 
+            autocomplete="off"
+            oninput="filtrarClientes()"
+            style="width:100%; padding:12px 16px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; background:#fff;"
+          />
+        </div>
         <table class="fp-table" id="tbl">
           <thead>
             <tr>
               <th>Nombre</th>
-              <th>Descuento%</th>
               <th style="width:260px; text-align:right">Acciones</th>
             </tr>
           </thead>
@@ -70,11 +79,6 @@
             <label>Nombre</label>
             <input id="Nombre" type="text" autocomplete="off" oninput="sanitizeNombreInput_(this); updateFormState_()" />
           </div>
-        </div>
-
-        <div>
-          <label>Descuento a aplicar (0 a 100)</label>
-          <input id="Descuento" type="text" inputmode="numeric" autocomplete="off" oninput="sanitizeDescuentoInput_(this); updateFormState_()" placeholder="Ej: 0" />
         </div>
 
         <div class="fp-actions">
@@ -120,18 +124,44 @@
         runGs('listClientes', [], function(res){
           setLoading(false);
           LIST = res.data || [];
+          // Limpiar el buscador al recargar
+          if(byId('searchInput')){
+            byId('searchInput').value = '';
+          }
           render();
         }, function(){ setLoading(false); });
+      }
+
+      function filtrarClientes(){
+        render();
       }
 
       function render(){
         const tb = byId('tbl').querySelector('tbody');
         tb.innerHTML = '';
-        LIST.forEach(c => {
+        
+        // Obtener el texto de búsqueda
+        const searchText = String(byId('searchInput')?.value || '').trim().toLowerCase();
+        
+        // Filtrar la lista según el texto de búsqueda
+        const filtered = LIST.filter(c => {
+          if(!searchText) return true;
+          const nombre = String(c.Nombre || '').toLowerCase();
+          return nombre.includes(searchText);
+        });
+        
+        // Renderizar los resultados filtrados
+        if(filtered.length === 0){
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td colspan="2" style="text-align:center; padding:24px; color:#64748b;">No se encontraron clientes</td>`;
+          tb.appendChild(tr);
+          return;
+        }
+        
+        filtered.forEach(c => {
           const tr = document.createElement('tr');
           tr.innerHTML = `
             <td>${escapeHtml(c.Nombre || '')}</td>
-            <td>${Number(c['Descuento%'] || 0).toFixed(2)}%</td>
             <td>
               <button class="fp-btn" onclick="editar('${c.ID}')">Editar</button>
               <button class="fp-btn fp-btn-danger" onclick="borrar('${c.ID}')">Eliminar</button>
@@ -148,7 +178,6 @@
       function nuevo(){
         EDIT_ID = null;
         byId('Nombre').value = '';
-        byId('Descuento').value = '0';
         byId('btnEliminar').style.display = 'none';
         showEdit();
       }
@@ -158,7 +187,6 @@
         if(!c){ showStatus('Cliente no encontrado', 'bad'); return; }
         EDIT_ID = id;
         byId('Nombre').value = c.Nombre || '';
-        byId('Descuento').value = String(Math.round(Number(c['Descuento%'] || 0)) || 0);
         byId('btnEliminar').style.display = '';
         showEdit();
       }
@@ -187,22 +215,6 @@
         }).join(' ');
       }
 
-      function sanitizeDescuentoInput_(el){
-        if(!el) return;
-        // Solo enteros (sin signos, sin decimales)
-        let s = String(el.value || '');
-        s = s.replace(/[^\d]/g, '');
-        if(s.length > 3) s = s.slice(0, 3);
-        if(s){
-          let n = parseInt(s, 10);
-          if(!Number.isFinite(n)) n = 0;
-          if(n > 100) n = 100;
-          el.value = String(n);
-        }else{
-          el.value = '';
-        }
-      }
-
       function updateFormState_(){
         const ok = isFormValid_();
         byId('btnGuardar').disabled = !ok;
@@ -211,9 +223,6 @@
       function isFormValid_(){
         const nombre = String(byId('Nombre').value || '').trim();
         if(!nombre) return false;
-        const n = parseInt(String(byId('Descuento').value || '0'), 10);
-        if(!Number.isFinite(n)) return false;
-        if(n < 0 || n > 100) return false;
         return true;
       }
 
@@ -239,7 +248,6 @@
 
         const payload = {
           Nombre: titleCaseNombre_(byId('Nombre').value),
-          'Descuento%': Number(parseInt(String(byId('Descuento').value || '0'), 10)) || 0
         };
 
         setLoading(true);

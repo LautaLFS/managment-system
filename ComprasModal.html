@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= include('Styles'); ?>
+    <style>
+      body.fp-compras .fp-btn{
+        min-height:44px;
+        padding:12px 16px;
+        border-radius:14px;
+        box-shadow:none;
+        font-weight:normal;
+      }
+      body.fp-compras .fp-btn{
+        background:#f1f5f9;
+        border-color:#cbd5e1;
+        color:#0f172a;
+      }
+      body.fp-compras .fp-btn:hover{ filter:brightness(0.98); border-color:#94a3b8; }
+      body.fp-compras .fp-btn-primary{
+        background:#dbeafe;
+        border-color:#93c5fd;
+        color:#1d4ed8;
+      }
+
+      .e-row{ display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
+      .e-field{ display:flex; flex-direction:column; gap:6px; min-width:160px; }
+      .e-field label{ font-size:12px; color:#64748b; }
+      .e-field input{ min-height:42px; border-radius:12px; }
+      .e-field .small{ min-width:120px; }
+
+      .e-table-wrap{
+        margin-top:12px;
+        overflow-y:auto;
+        overflow-x:auto;
+        max-height:480px;
+        border:1px solid rgba(15,23,42,.08);
+        border-radius:14px;
+      }
+      table.e-table{ width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; min-width:720px; }
+      table.e-table th, table.e-table td{
+        padding:10px 10px;
+        border-bottom:1px solid rgba(15,23,42,.08);
+        font-size:13px;
+        color:#0f172a;
+        vertical-align:middle;
+      }
+      table.e-table th{
+        position:sticky;
+        top:0;
+        /* OJO: el header sticky debe ser opaco o se ve el texto "a través" al scrollear */
+        background:#f8fafc;
+        color:#64748b;
+        z-index:3;
+        font-weight:600;
+        background-clip: padding-box;
+      }
+      table.e-table tr:hover td{ background:rgba(15,23,42,.01); }
+      .e-muted{ color:#64748b; font-size:12px; }
+
+      .e-mini-btn{
+        padding:8px 10px;
+        border-radius:12px;
+        border:1px solid #93c5fd;
+        background:#dbeafe;
+        cursor:pointer;
+        font-size:12px;
+        font-weight:normal;
+        color:#1d4ed8;
+      }
+      .e-mini-btn:hover{ filter:brightness(0.98); }
+
+      /* Columnas */
+      .c-dia, .c-kg, .c-total, .c-acc{ text-align:center !important; }
+      .c-dia, .c-kg, .c-total{ white-space:nowrap; }
+      .c-prod, .c-prov, .c-desc{
+        text-align:left !important;
+        overflow:hidden;
+        text-overflow:ellipsis;
+        white-space:nowrap;
+      }
+      .c-acc{ white-space:nowrap; }
+
+      /* Modal interno: detalle */
+      .e-modal-backdrop{
+        position:fixed; inset:0;
+        background:rgba(15,23,42,.35);
+        display:none;
+        align-items:center;
+        justify-content:center;
+        padding:18px;
+        z-index:9999;
+      }
+      .e-modal{
+        width:min(600px, 96vw);
+        background:#fff;
+        border-radius:18px;
+        border:1px solid rgba(15,23,42,.10);
+        box-shadow:0 18px 60px rgba(15,23,42,.18);
+        overflow:hidden;
+      }
+      .e-modal .hd{
+        display:flex; justify-content:space-between; align-items:center;
+        padding:14px 16px;
+        border-bottom:1px solid rgba(15,23,42,.08);
+      }
+      .e-modal .bd{ padding:14px 16px; max-height:60vh; overflow:auto; }
+      .e-modal .tt{ font-size:14px; color:#0f172a; }
+      .e-close{
+        border:1px solid rgba(15,23,42,.14);
+        background:#f8fafc;
+        border-radius:12px;
+        padding:8px 10px;
+        cursor:pointer;
+        font-size:12px;
+        color:#0f172a;
+      }
+      .e-close:hover{ filter:brightness(0.98); }
+      .e-kv{ display:grid; grid-template-columns: 130px 1fr; gap:8px 12px; font-size:13px; }
+      .e-kv .k{ color:#64748b; }
+      .e-kv .v{ color:#0f172a; white-space:pre-wrap; word-break:break-word; }
+
+      /* Lista de items dentro del modal */
+      .p-item{
+        display:flex;
+        align-items:center;
+        justify-content:space-between;
+        gap:12px;
+        padding:10px 12px;
+        border:1px solid rgba(15,23,42,.10);
+        border-radius:14px;
+        margin-top:10px;
+      }
+      .p-item .nm{ font-weight:700; color:#0f172a; }
+      .p-item .meta2{ color:#64748b; font-size:12px; margin-top:2px; }
+      .p-item .rt{ text-align:right; white-space:nowrap; }
+    </style>
+  </head>
+  <body class="fp-compras">
+    <div class="fp-wrap">
+      <div class="fp-header">
+        <div>
+          <div class="fp-title">Ver compras</div>
+        </div>
+      </div>
+
+      <div class="fp-card">
+        <div class="e-row">
+          <div class="e-field">
+            <label>Desde</label>
+            <input id="desde" type="date" />
+          </div>
+          <div class="e-field">
+            <label>Hasta</label>
+            <input id="hasta" type="date" />
+          </div>
+          <div class="e-field" style="min-width:220px">
+            <label>Producto (contiene)</label>
+            <input id="qProd" type="text" placeholder="Ej: Pechuga" oninput="sanitizeText_(this)" />
+          </div>
+          <div class="e-field" style="min-width:200px">
+            <label>Proveedor (contiene)</label>
+            <input id="qProv" type="text" placeholder="Ej: Frigorífico" oninput="sanitizeText_(this)" />
+          </div>
+          <div style="flex:1"></div>
+          <button class="fp-btn fp-btn-primary" onclick="cargar()">Refrescar</button>
+        </div>
+
+        <div class="e-table-wrap" style="margin-top:12px">
+          <table class="e-table">
+            <colgroup>
+              <col style="width:14%" />
+              <col style="width:14%" />
+              <col style="width:22%" />
+              <col style="width:40%" />
+              <col style="width:140px" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th class="c-dia">Día</th>
+                <th class="c-total">Total</th>
+                <th class="c-prov">Proveedor</th>
+                <th class="c-desc">Descripción</th>
+                <th class="c-acc">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="tbCompras">
+              <tr><td colspan="7" class="e-muted">Cargando…</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="e-muted" id="foot" style="margin-top:10px; display:none"></div>
+      </div>
+    </div>
+
+    <div class="fp-overlay" id="fpOverlay"><div class="fp-loader"></div></div>
+    <div class="fp-toast" id="fpToast"><div class="t">Avícola Baccaro</div><div class="m"></div></div>
+
+    <!-- Modal interno: productos -->
+    <div class="e-modal-backdrop" id="prodBackdrop" onclick="closeProductos_(true)">
+      <div class="e-modal" onclick="event.stopPropagation()">
+        <div class="hd">
+          <div class="tt" id="prodTitle">Productos</div>
+          <button class="e-close" onclick="closeProductos_()">Cerrar</button>
+        </div>
+        <div class="bd">
+          <div id="prodItems"></div>
+        </div>
+      </div>
+    </div>
+
+    <?!= include('ClientUtils'); ?>
+    <script>
+      let COMPRAS = [];
+
+      function byId(id){ return document.getElementById(id); }
+
+      function sanitizeText_(el){
+        if(!el) return;
+        el.value = String(el.value || '').replace(/^\s+/g, '').replace(/\s{2,}/g, ' ');
+      }
+
+      function escapeHtml_(s){
+        return String(s || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function isoToDia_(iso){
+        if(!iso) return '';
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
+        if(!m) return '';
+        return `${m[3]}/${m[2]}/${m[1]}`;
+      }
+
+      function cargar(){
+        setLoading(true);
+        const desde = isoToDia_(byId('desde').value);
+        const hasta = isoToDia_(byId('hasta').value);
+        const producto = String(byId('qProd').value || '');
+        const proveedor = String(byId('qProv').value || '');
+        const filters = { desde, hasta, producto, proveedor, limit: 800 };
+        runGs('listCompras', [filters], function(res){
+          COMPRAS = res.data || [];
+          render_();
+          setLoading(false);
+        }, function(){ setLoading(false); });
+      }
+
+      function render_(){
+        const tb = byId('tbCompras');
+        const foot = byId('foot');
+        if(!COMPRAS.length){
+          tb.innerHTML = '<tr><td colspan="5" class="e-muted">Sin datos</td></tr>';
+          if(foot) foot.textContent = '';
+          return;
+        }
+        tb.innerHTML = COMPRAS.map(c => {
+          const dia = escapeHtml_(String(c.Dia || ''));
+          const tot = formatCurrency(Number(c.Total || 0));
+          const prov = escapeHtml_(String(c.Proveedor || ''));
+          const desc = escapeHtml_(String(c.Descripcion || ''));
+          const cid = escapeHtml_(String(c.CompraID || ''));
+          return `
+            <tr>
+              <td class="c-dia">${dia}</td>
+              <td class="c-total">${tot}</td>
+              <td class="c-prov" title="${prov}">${prov}</td>
+              <td class="c-desc" title="${desc}">${desc}</td>
+              <td class="c-acc">
+                <button class="e-mini-btn" onclick="verProductos_('${cid}')">Ver productos</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+        // (UX) Se oculta el footer de conteo/total
+        if(foot) foot.textContent = '';
+      }
+
+      function closeProductos_(fromBackdrop){
+        if(fromBackdrop === true) { /* allow */ }
+        byId('prodBackdrop').style.display = 'none';
+        byId('prodItems').innerHTML = '';
+      }
+
+      function verProductos_(compraId){
+        if(!compraId) return;
+        byId('prodTitle').textContent = `Productos (${compraId})`;
+        byId('prodItems').innerHTML = '<div class="e-muted">Cargando…</div>';
+        byId('prodBackdrop').style.display = 'flex';
+        runGs('getCompraItems', [compraId], function(res){
+          const items = res.data || [];
+          if(!items.length){
+            byId('prodItems').innerHTML = '<div class="e-muted">Sin productos</div>';
+            return;
+          }
+          byId('prodItems').innerHTML = items.map(it => {
+            const nm = escapeHtml_(String(it.Producto || it.ProductoID || ''));
+            const kg = `${(Number(it.Kg || 0)).toFixed(2)} Kg`;
+            const costo = formatCurrency(Number(it.CostoKg || 0));
+            const tot = formatCurrency(Number(it.Total || 0));
+            return `
+              <div class="p-item">
+                <div>
+                  <div class="nm">${nm}</div>
+                  <div class="meta2">${kg} • ${costo}/Kg</div>
+                </div>
+                <div class="rt">${tot}</div>
+              </div>
+            `;
+          }).join('');
+        }, function(){
+          byId('prodItems').innerHTML = '<div class="e-muted">Error al cargar productos</div>';
+        });
+      }
+
+      cargar();
+    </script>
+  </body>
+</html>
+

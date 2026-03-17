@@ -13,11 +13,12 @@
         </div>
       </div>
 
-      <div class="fp-card">
+      <div class="fp-card" id="appContent" style="display:none">
         <div class="fp-grid">
           <div class="fp-col">
             <label>Cliente</label>
             <select id="cliente" required></select>
+            <div id="ccSaldoInfo" class="cc-saldo" style="display:none"></div>
           </div>
           <div class="fp-col">
             <label>Vehículo</label>
@@ -43,9 +44,10 @@
           <div class="fp-col">
             <label>Cantidad</label>
               <input id="cantidad" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej: 2.50" />
-              <div class="fp-help" id="stockWarn" style="display:none; margin-top:6px; color:#b91c1c; font-weight:800">Se superó el stock disponible</div>
+              <div class="fp-help" id="stockWarn" style="display:none; margin-top:6px; color:#b91c1c; font-weight:800">Stock insuficiente</div>
               <div class="fp-row" style="margin-top:8px; gap:8px">
                 <button class="fp-btn fp-btn-primary" id="btnAddItem" type="button" onclick="addItem()" disabled>Agregar</button>
+                <span class="fp-badge" id="addOk" style="display:none; background:#dcfce7; border:1px solid #86efac; color:#166534; font-weight:900">Agregado ✓</span>
                 <span class="fp-badge" id="cartCount">0 ítems</span>
               </div>
             </div>
@@ -123,6 +125,17 @@
       </div>
     </div>
 
+    <!-- Confirmación post-guardado -->
+    <div class="fp-overlay" id="againBackdrop" style="display:none; align-items:center; justify-content:center; padding:32px; background:rgba(15,23,42,.35); z-index:9999">
+      <div class="fp-card" style="width:min(440px, 84vw); border-radius:18px; border:1px solid rgba(15,23,42,.10); box-shadow:0 18px 60px rgba(15,23,42,.18); padding:22px 20px; min-height:170px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center">
+        <div class="fp-title" style="font-size:16px; width:100%">¿Desea ingresar otra venta?</div>
+        <div class="fp-actions" style="margin-top:16px; display:flex; justify-content:center; gap:12px">
+          <button class="fp-btn again-no" onclick="onAgain_(false)">No</button>
+          <button class="fp-btn again-yes" onclick="onAgain_(true)">Sí</button>
+        </div>
+      </div>
+    </div>
+
     <?!= include('ClientUtils'); ?>
     <style>
       /* Radios estilo "app" (similar a MobileApp) */
@@ -179,14 +192,60 @@
         color:#166534;
         border:1px solid rgba(22,101,52,.18);
       }
+
+      /* Botones de confirmación (pastel) */
+      .again-no{
+        background:#fee2e2 !important;
+        border-color:#fecaca !important;
+        color:#991b1b !important;
+      }
+      .again-yes{
+        background:#dcfce7 !important;
+        border-color:#86efac !important;
+        color:#166534 !important;
+      }
+
+      /* Saldo cuenta corriente (más visible) */
+      .cc-saldo{
+        display:inline-flex;
+        align-items:center;
+        gap:10px;
+        margin-top:8px;
+        padding:8px 10px;
+        border-radius:12px;
+        border:1px solid rgba(15,23,42,.12);
+        background: rgba(15,23,42,.03);
+        font-size:13px;
+        font-weight:800;
+        color:#0f172a;
+      }
+      .cc-saldo.is-debt{
+        background:#fee2e2;
+        border-color: rgba(153,27,27,.18);
+        color:#991b1b;
+      }
+      .cc-saldo.is-credit{
+        background:#dcfce7;
+        border-color: rgba(22,101,52,.18);
+        color:#166534;
+      }
+      .cc-saldo.is-zero{
+        background:#f1f5f9;
+        border-color: rgba(100,116,139,.20);
+        color:#334155;
+      }
     </style>
     <script>
+      // Ocultar contenido hasta terminar bootstrap
+      try{ const app = document.getElementById('appContent'); if(app) app.style.display = 'none'; }catch(e){}
       let BOOT = { productos:[], clientes:[], vehiculos:[], paymentMethods:[] };
+      let CC_SALDO_BY_CLIENTE = {}; // ClienteID -> saldo (number)
       let CART = [];   // [{ProductoID, Cantidad}]
       let payMode = ''; // 'Efectivo' | 'Cheque' | 'Mercado Pago' | 'Mixto'
-      let priceTier = 'minorista'; // 'minorista' | 'mayorista' | 'especial'
+      let priceTier = 'minorista'; // 'minorista' | 'mayorista' | 'especial' | 'lista'
       let comprobanteUrl = '';
       let manualPagos = null; // null => reparto automático; o [{FormaPago, Monto}]
+      let allowNegativeStock = true;
 
       function opt(value, label){
         const o = document.createElement('option');
@@ -227,7 +286,7 @@
         const parts = s.split('.');
         if(parts.length > 2) s = parts[0] + '.' + parts.slice(1).join('');
         const p = s.split('.');
-        if(p.length === 2) s = p[0] + '.' + p[1].slice(0, 3);
+        if(p.length === 2) s = p[0] + '.' + p[1].slice(0, 2);
         // Evita números enormes por pegado accidental (solo sobre la parte entera)
         const pp = s.split('.');
         if(pp[0] && pp[0].length > 9) pp[0] = pp[0].slice(0, 9);
@@ -271,10 +330,14 @@
       }
 
       function bootstrap(){
+        // Ocultar contenido hasta terminar carga
+        try{ const app = byId('appContent'); if(app) app.style.display = 'none'; }catch(e){}
         setLoading(true);
         runGs('getVentaFormBootstrap', [], function(res){
           setLoading(false);
           BOOT = res.data || BOOT;
+          allowNegativeStock = !!(BOOT && BOOT.allowNegativeStock);
+          rebuildCcSaldoIndex_();
 
           // Clientes
           const c = byId('cliente');
@@ -302,6 +365,7 @@
             if(!el) return;
             el.addEventListener('change', function(){
               syncSelectPlaceholderStyle_();
+              if(id === 'cliente') updateCcSaldoUI_();
               recalc();
             });
           });
@@ -318,6 +382,8 @@
           renderPagoUI_();
           syncSelectPlaceholderStyle_();
           recalc();
+          updateCcSaldoUI_();
+          try{ const app = byId('appContent'); if(app) app.style.display = ''; }catch(e){}
         });
       }
       function syncSelectPlaceholderStyle_(){
@@ -328,9 +394,67 @@
       function getCliente(id){ return (BOOT.clientes || []).find(x => x.ID === id); }
       function getProducto(id){ return (BOOT.productos || []).find(x => x.ID === id); }
 
+      function rebuildCcSaldoIndex_(){
+        CC_SALDO_BY_CLIENTE = {};
+        const arr = (BOOT && Array.isArray(BOOT.saldosCc)) ? BOOT.saldosCc : [];
+        arr.forEach(function(x){
+          const id = String(x && x.ClienteID ? x.ClienteID : '').trim();
+          if(!id) return;
+          const s = Number(x.Saldo || 0);
+          CC_SALDO_BY_CLIENTE[id] = Number.isFinite(s) ? s : 0;
+        });
+      }
+
+      function updateCcSaldoUI_(){
+        const el = byId('ccSaldoInfo');
+        if(!el) return;
+        const cid = String(byId('cliente').value || '').trim();
+        if(!cid){
+          el.textContent = '';
+          el.classList.remove('is-debt','is-credit','is-zero');
+          el.style.display = 'none';
+          return;
+        }
+        const s = Number(CC_SALDO_BY_CLIENTE[cid] ?? 0);
+        const x = Number.isFinite(s) ? s : 0;
+        el.classList.remove('is-debt','is-credit','is-zero');
+        if(x > 0.0001){
+          el.classList.add('is-debt');
+          el.textContent = 'Cuenta corriente (debe): ' + formatCurrency(x);
+        } else if(x < -0.0001){
+          el.classList.add('is-credit');
+          el.textContent = 'Cuenta corriente (a favor): ' + formatCurrency(Math.abs(x));
+        } else {
+          el.classList.add('is-zero');
+          el.textContent = 'Cuenta corriente: ' + formatCurrency(0);
+        }
+        el.style.display = '';
+      }
+
+      function isCuentaCorriente_(v){
+        return String(v || '').trim().toLowerCase() === 'cuenta corriente';
+      }
+
+      function applyCuentaCorrienteDelta_(clienteId, pagos){
+        const cid = String(clienteId || '').trim();
+        if(!cid) return;
+        const arr = Array.isArray(pagos) ? pagos : [];
+        let delta = 0;
+        arr.forEach(function(p){
+          if(!p) return;
+          if(isCuentaCorriente_(p.FormaPago)) delta += money(p.Monto);
+        });
+        delta = money(delta);
+        if(delta <= 0) return;
+        const cur = Number(CC_SALDO_BY_CLIENTE[cid] ?? 0);
+        const next = money((Number.isFinite(cur) ? cur : 0) + delta);
+        CC_SALDO_BY_CLIENTE[cid] = next;
+      }
+
       function priceTierLabel_(){
         if(priceTier === 'especial') return 'Especial';
         if(priceTier === 'mayorista') return 'Mayorista';
+        if(priceTier === 'lista') return 'Precio de lista';
         return 'Minorista';
       }
 
@@ -340,6 +464,7 @@
         let pu = 0;
         if(tier === 'especial') pu = Number(prod.PrecioEspecial ?? prod.PrecioUnitario ?? 0);
         else if(tier === 'mayorista') pu = Number(prod.PrecioMayorista ?? prod.PrecioUnitario ?? 0);
+        else if(tier === 'lista') pu = Number(prod.PrecioLista ?? prod.PrecioMinorista ?? prod.PrecioUnitario ?? 0);
         else pu = Number(prod.PrecioMinorista ?? prod.PrecioUnitario ?? 0);
         if(!isFinite(pu) || pu < 0) pu = 0;
         return pu;
@@ -352,6 +477,7 @@
           { v:'minorista', t:'Minorista' },
           { v:'mayorista', t:'Mayorista' },
           { v:'especial', t:'Especial' },
+          { v:'lista', t:'Precio de lista' },
         ];
         box.innerHTML = items.map(it => `
           <label class="fp-radio-item" style="cursor:pointer">
@@ -368,16 +494,13 @@
       }
 
       function totalCart(){
-        const cli = getCliente(byId('cliente').value);
-        const descPct = cli ? Number(cli['Descuento%'] || 0) : 0;
         let tot = 0;
         CART.forEach(it=>{
           const prod = getProducto(it.ProductoID);
           if(!prod) return;
           const pu = getPrecioUnit_(prod);
           const cant = Number(it.Cantidad || 0);
-          const desc = pu * (descPct/100) * cant;
-          tot += (pu * cant) - desc;
+          tot += (pu * cant);
         });
         return money(tot);
       }
@@ -392,9 +515,7 @@
           const stock = Number(prod.Stock || 0);
           const pu = getPrecioUnit_(prod);
           byId('prodMeta').textContent = `Stock: ${stock.toFixed(2)} Kg | ${priceTierLabel_()}: ${formatCurrency(pu)}`;
-          const descPct = cli ? Number(cli['Descuento%'] || 0) : 0;
-          const desc = pu * (descPct/100) * cant;
-          const total = (pu * cant) - desc;
+          const total = (pu * cant);
           // Total estimado global del carrito
           byId('totalEst').value = formatCurrency(totalCart());
         }else{
@@ -421,13 +542,22 @@
         const prod = getProducto(byId('producto').value);
         const stock = prod ? Number(prod.Stock || 0) : 0;
         const cant = parseKg_(byId('cantidad').value);
-        const ok = !!prod && Number.isFinite(cant) && cant > 0 && cant <= stock;
+        const ok = !!prod && Number.isFinite(cant) && cant > 0 && (allowNegativeStock || cant <= stock);
         btn.disabled = !ok;
 
         const warn = byId('stockWarn');
         if(warn){
           const show = !!prod && Number.isFinite(cant) && cant > stock;
           warn.style.display = show ? '' : 'none';
+          if(show){
+            if(allowNegativeStock){
+              warn.style.color = '#b45309'; // ámbar
+              warn.textContent = 'El stock quedará negativo';
+            }else{
+              warn.style.color = '#b91c1c';
+              warn.textContent = 'Stock insuficiente';
+            }
+          }
         }
       }
 
@@ -466,7 +596,7 @@
         const tot = totalCart();
         const methods = getSelectedPaymentMethods_();
         // Orden estable para el split
-        const order = ['Efectivo','Cheque','Mercado Pago'];
+        const order = ['Efectivo','Cheque','Mercado Pago','Cuenta corriente'];
         const normalized = order.filter(x => methods.includes(x));
         // Si eligieron algo fuera de order (por config), lo agregamos al final
         methods.forEach(m => { if(!normalized.includes(m)) normalized.push(m); });
@@ -488,7 +618,7 @@
         // Radios 4 opciones (las 3 + Mixto)
         const box = byId('payModeRadios');
         box.innerHTML = '';
-        const options = ['Efectivo', 'Cheque', 'Mercado Pago', 'Mixto'];
+        const options = ['Efectivo', 'Cheque', 'Mercado Pago', 'Cuenta corriente', 'Mixto'];
         options.forEach(function(m){
           const item = document.createElement('label');
           item.className = 'fp-radio-item';
@@ -513,7 +643,7 @@
         // Checklist mixto (solo 3 métodos reales)
         const ck = byId('mixtoChecks');
         ck.innerHTML = '';
-        ['Efectivo','Cheque','Mercado Pago'].forEach(function(m){
+        ['Efectivo','Cheque','Mercado Pago','Cuenta corriente'].forEach(function(m){
           const lab = document.createElement('label');
           lab.className = 'fp-check-item';
           lab.innerHTML = '<input type="checkbox" name="mixtoPay" value="'+m+'"><span>'+m+'</span>';
@@ -736,6 +866,53 @@
         byId('cmpFile').click();
       }
 
+      function showAgainModal_(on){
+        const el = byId('againBackdrop');
+        if(!el) return;
+        el.style.display = on ? 'flex' : 'none';
+      }
+
+      function resetForm_(){
+        // Estado
+        CART = [];
+        payMode = '';
+        manualPagos = null;
+        comprobanteUrl = '';
+        priceTier = 'minorista';
+
+        // UI campos
+        try{ byId('cliente').value = ''; }catch(e){}
+        try{ byId('vehiculo').value = ''; }catch(e){}
+        try{ byId('producto').value = ''; }catch(e){}
+        try{ byId('cantidad').value = ''; }catch(e){}
+        try{ byId('diffInfo').textContent = ''; }catch(e){}
+        try{ byId('addOk').style.display = 'none'; }catch(e){}
+        try{ setMpUiLoaded_(false); }catch(e){}
+        try{ updateMpUi_(); }catch(e){}
+        try{ closeMontoModal(); }catch(e){}
+
+        // Re-render
+        try{ renderPriceTierRadios_(); }catch(e){}
+        try{ renderPagoUI_(); }catch(e){}
+        try{ renderCart(); }catch(e){}
+        try{ recalc(); }catch(e){}
+        try{ updateGuardarState_(); }catch(e){}
+        try{ window.scrollTo(0,0); }catch(e){}
+      }
+
+      function onAgain_(yes){
+        showAgainModal_(false);
+        if(yes){
+          setLoading(true);
+          setTimeout(function(){
+            setLoading(false);
+            resetForm_();
+          }, 1000);
+          return;
+        }
+        try { google.script.host.close(); } catch(e) {}
+      }
+
       function addItem(){
         const pid = byId('producto').value;
         sanitizeKgInput_(byId('cantidad'));
@@ -744,15 +921,32 @@
         if(!cant || cant <= 0){ showStatus('Ingresá una cantidad válida', 'bad'); return; }
         const prod = getProducto(pid);
         const stock = prod ? Number(prod.Stock || 0) : 0;
-        if(cant > stock){ showStatus(`Stock insuficiente. Stock actual: ${stock.toFixed(2)} Kg`, 'bad'); return; }
+        if(!allowNegativeStock && cant > stock){ showStatus(`Stock insuficiente. Stock actual: ${stock.toFixed(2)} Kg`, 'bad'); return; }
 
         const existing = CART.find(x=>x.ProductoID===pid);
         if(existing) existing.Cantidad = Number(existing.Cantidad||0) + cant;
         else CART.push({ ProductoID: pid, Cantidad: cant });
 
+        // Limpiar form para cargar otro producto
         byId('cantidad').value = '';
+        byId('producto').value = '';
+        try{ syncSelectPlaceholderStyle_(); }catch(e){}
+        showAddOk_();
         renderCart();
         recalc();
+        try{ byId('producto').focus(); }catch(e){}
+      }
+
+      let addOkTimer_ = null;
+      function showAddOk_(){
+        const el = byId('addOk');
+        if(!el) return;
+        el.style.display = '';
+        try{ el.animate([{ transform:'scale(0.98)', opacity:0.6 }, { transform:'scale(1)', opacity:1 }], { duration:160, easing:'ease-out' }); }catch(e){}
+        if(addOkTimer_) clearTimeout(addOkTimer_);
+        addOkTimer_ = setTimeout(function(){
+          el.style.display = 'none';
+        }, 1200);
       }
 
       function removeItem(pid){
@@ -781,8 +975,6 @@
           box.innerHTML = '<div class="fp-help">Sin productos todavía.</div>';
           return;
         }
-        const cli = getCliente(byId('cliente').value);
-        const descPct = cli ? Number(cli['Descuento%'] || 0) : 0;
         let html = '<div style="overflow:auto"><table style="width:100%; border-collapse:collapse">';
         html += '<tr><th style="text-align:left; padding:6px 4px">Producto</th><th style="text-align:right; padding:6px 4px">Cant</th><th style="text-align:right; padding:6px 4px">Total</th><th></th></tr>';
         CART.forEach(it=>{
@@ -790,8 +982,7 @@
           const name = prod ? String(prod.Nombre||it.ProductoID) : it.ProductoID;
           const pu = prod ? getPrecioUnit_(prod) : 0;
           const cant = Number(it.Cantidad||0);
-          const desc = pu * (descPct/100) * cant;
-          const tot = money((pu*cant) - desc);
+          const tot = money((pu*cant));
           html += '<tr style="border-top:1px solid rgba(15,23,42,.10)">';
           html += '<td style="padding:6px 4px">'+name+'</td>';
           html += '<td style="padding:6px 4px; text-align:right">'+cant+'</td>';
@@ -810,10 +1001,7 @@
 
         const pagos = computePagos_();
         if(!pagos.length){ showStatus('No se pudo calcular el reparto de pagos', 'bad'); return; }
-        if(isMercadoPagoIncluded_() && !comprobanteUrl){
-          showStatus('Subí el comprobante de Mercado Pago', 'bad');
-          return;
-        }
+        // Mercado Pago: se permite guardar sin comprobante (queda pendiente).
 
         // Extra safety: si hay desbalance, no dejamos guardar (y mantenemos el botón deshabilitado por updateGuardarState_)
         const tot = totalCart();
@@ -846,8 +1034,15 @@
         runGs('registrarVenta', [payload], function(res){
           setLoading(false);
           byId('btnGuardar').disabled = false;
-          showStatus('Venta registrada. Total: ' + formatCurrency((res.data && res.data.total) || 0), 'ok');
-          closeDialogSoon(1000);
+          const pend = !!(res && res.data && res.data.comprobantePendiente);
+          const msg = 'Venta registrada. Total: ' + formatCurrency((res.data && res.data.total) || 0) + (pend ? ' (comprobante pendiente)' : '');
+          showStatus(msg, pend ? 'warn' : 'ok');
+          // Actualiza saldo CC en UI (si parte quedó a cuenta corriente)
+          try{
+            applyCuentaCorrienteDelta_(payload.ClienteID, payload.Pagos);
+            updateCcSaldoUI_();
+          }catch(e){}
+          showAgainModal_(true);
         }, function(){
           setLoading(false);
           byId('btnGuardar').disabled = false;

@@ -25,6 +25,18 @@
       }
       body.fp-eg .fp-btn-primary:hover{ filter:brightness(0.98); }
       body.fp-eg .fp-help.fp-err{ display:none; color:#b91c1c; margin-top:6px; font-weight:normal; }
+
+      /* Botones de confirmación (pastel) */
+      body.fp-eg .again-no{
+        background:#fee2e2 !important;
+        border-color:#fecaca !important;
+        color:#991b1b !important;
+      }
+      body.fp-eg .again-yes{
+        background:#dcfce7 !important;
+        border-color:#86efac !important;
+        color:#166534 !important;
+      }
     </style>
   </head>
   <body class="fp-eg">
@@ -57,6 +69,17 @@
 
     <div class="fp-overlay" id="fpOverlay"><div class="fp-loader"></div></div>
     <div class="fp-toast" id="fpToast"><div class="t">Avícola Baccaro</div><div class="m"></div></div>
+
+    <!-- Confirmación post-guardado -->
+    <div class="fp-overlay" id="againBackdrop" style="display:none; align-items:center; justify-content:center; padding:32px; background:rgba(15,23,42,.35); z-index:9999">
+      <div class="fp-card" style="width:min(440px, 84vw); border-radius:18px; border:1px solid rgba(15,23,42,.10); box-shadow:0 18px 60px rgba(15,23,42,.18); padding:22px 20px; min-height:170px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center">
+        <div class="fp-title" style="font-size:16px; width:100%">¿Desea ingresar otro egreso?</div>
+        <div class="fp-actions" style="margin-top:16px; display:flex; justify-content:center; gap:12px">
+          <button class="fp-btn again-no" onclick="onAgain_(false)">No</button>
+          <button class="fp-btn again-yes" onclick="onAgain_(true)">Sí</button>
+        </div>
+      </div>
+    </div>
 
     <?!= include('ClientUtils'); ?>
     <script>
@@ -109,6 +132,33 @@
         byId('btnGuardar').disabled = !(!!cat && !!desc && montoOk);
       }
 
+      function showAgainModal_(on){
+        const el = byId('againBackdrop');
+        if(!el) return;
+        el.style.display = on ? 'flex' : 'none';
+      }
+
+      function resetForm_(){
+        byId('categoria').value = '';
+        byId('descripcion').value = '';
+        byId('monto').value = '';
+        updateFormState_();
+        try { byId('categoria').focus(); } catch(e) {}
+      }
+
+      function onAgain_(yes){
+        showAgainModal_(false);
+        if(yes){
+          setLoading(true);
+          setTimeout(function(){
+            setLoading(false);
+            resetForm_();
+          }, 1000);
+          return;
+        }
+        try { google.script.host.close(); } catch(e) {}
+      }
+
       function cargarBootstrap_(){
         runGs('getEgresoBootstrap', [], function(res){
           const d = res.data || {};
@@ -139,7 +189,7 @@
           setLoading(false);
           byId('btnGuardar').disabled = false;
           showStatus('Egreso registrado', 'ok');
-          closeDialogSoon(900);
+          showAgainModal_(true);
         }, function(){
           setLoading(false);
           byId('btnGuardar').disabled = false;

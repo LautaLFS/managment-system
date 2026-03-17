@@ -55,6 +55,16 @@
       </div>
 
       <div class="fp-card" id="viewList">
+        <div style="margin-bottom:16px">
+          <input 
+            id="searchInput" 
+            type="text" 
+            placeholder="Buscar producto..." 
+            autocomplete="off"
+            oninput="filtrarProductos()"
+            style="width:100%; padding:12px 16px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; background:#fff;"
+          />
+        </div>
         <table class="fp-table" id="tbl">
           <thead>
             <tr>
@@ -62,6 +72,7 @@
               <th>Especial</th>
               <th>Mayorista</th>
               <th>Minorista</th>
+              <th>Precio de lista</th>
               <th>Stock</th>
               <th style="width:260px; text-align:right">Acciones</th>
             </tr>
@@ -80,24 +91,22 @@
             </div>
           </div>
         </div>
-        <div class="fp-grid" style="grid-template-columns: 1fr 1fr 1fr;">
+        <div class="fp-grid" style="grid-template-columns: 1fr 1fr;">
           <div class="fp-col">
             <label>Precio especial</label>
-            <input id="PrecioEspecial" type="number" step="0.01" min="0" onkeydown="blockNegativeKey_(event)" oninput="sanitizeNonNegativeNumber_(this); updateGuardarState_()" />
+            <input id="PrecioEspecial" type="text" inputmode="decimal" autocomplete="off" placeholder="$0,00" onkeydown="blockNegativeKey_(event)" oninput="sanitizeMoneyInput_(this); updateGuardarState_()" />
           </div>
           <div class="fp-col">
             <label>Precio mayorista</label>
-            <input id="PrecioMayorista" type="number" step="0.01" min="0" onkeydown="blockNegativeKey_(event)" oninput="sanitizeNonNegativeNumber_(this); updateGuardarState_()" />
+            <input id="PrecioMayorista" type="text" inputmode="decimal" autocomplete="off" placeholder="$0,00" onkeydown="blockNegativeKey_(event)" oninput="sanitizeMoneyInput_(this); updateGuardarState_()" />
           </div>
           <div class="fp-col">
             <label>Precio minorista</label>
-            <input id="PrecioMinorista" type="number" step="0.01" min="0" onkeydown="blockNegativeKey_(event)" oninput="sanitizeNonNegativeNumber_(this); updateGuardarState_()" />
+            <input id="PrecioMinorista" type="text" inputmode="decimal" autocomplete="off" placeholder="$0,00" onkeydown="blockNegativeKey_(event)" oninput="sanitizeMoneyInput_(this); updateGuardarState_()" />
           </div>
-        </div>
-        <div class="fp-grid" style="grid-template-columns: 1fr;">
           <div class="fp-col">
-            <label>Stock (Kg)</label>
-            <input id="Stock" type="text" inputmode="decimal" autocomplete="off" oninput="sanitizeKgInput_(this); updateGuardarState_()" placeholder="Ej: 0.00" />
+            <label>Precio de lista</label>
+            <input id="PrecioLista" type="text" inputmode="decimal" autocomplete="off" placeholder="$0,00" onkeydown="blockNegativeKey_(event)" oninput="sanitizeMoneyInput_(this); updateGuardarState_()" />
           </div>
         </div>
 
@@ -154,22 +163,50 @@
         runGs('listProductos', [], function(res){
           setLoading(false);
           LIST = res.data || [];
+          // Limpiar el buscador al recargar
+          if(byId('searchInput')){
+            byId('searchInput').value = '';
+          }
           render();
           const fb = document.getElementById('fpFallback');
           if(fb) fb.style.display = 'none';
         }, function(){ setLoading(false); });
       }
 
+      function filtrarProductos(){
+        render();
+      }
+
       function render(){
         const tb = byId('tbl').querySelector('tbody');
         tb.innerHTML = '';
-        LIST.forEach(p => {
+        
+        // Obtener el texto de búsqueda
+        const searchText = String(byId('searchInput')?.value || '').trim().toLowerCase();
+        
+        // Filtrar la lista según el texto de búsqueda
+        const filtered = LIST.filter(p => {
+          if(!searchText) return true;
+          const nombre = String(p.Nombre || '').toLowerCase();
+          return nombre.includes(searchText);
+        });
+        
+        // Renderizar los resultados filtrados
+        if(filtered.length === 0){
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td colspan="7" style="text-align:center; padding:24px; color:#64748b;">No se encontraron productos</td>`;
+          tb.appendChild(tr);
+          return;
+        }
+        
+        filtered.forEach(p => {
           const tr = document.createElement('tr');
           tr.innerHTML = `
             <td>${escapeHtml(p.Nombre || '')}</td>
             <td>${formatCurrency(p.PrecioEspecial ?? p.PrecioUnitario ?? 0)}</td>
             <td>${formatCurrency(p.PrecioMayorista ?? p.PrecioUnitario ?? 0)}</td>
             <td>${formatCurrency(p.PrecioMinorista ?? p.PrecioUnitario ?? 0)}</td>
+            <td>${formatCurrency(p.PrecioLista ?? p.PrecioMinorista ?? p.PrecioUnitario ?? 0)}</td>
             <td>${formatKg_(p.Stock || 0)}</td>
             <td style="text-align:right">
               <div class="fp-row" style="gap:8px; justify-content:flex-end">
@@ -188,8 +225,8 @@
 
       function formatKg_(n){
         const x = Number(n || 0);
-        if(!Number.isFinite(x)) return '0.00';
-        return x.toFixed(2);
+        if(!Number.isFinite(x)) return '0.00 Kg';
+        return x.toFixed(2) + ' Kg';
       }
 
       function sanitizeNombreInput_(el){
@@ -205,8 +242,66 @@
         const parts = s.split('.');
         if(parts.length > 2) s = parts[0] + '.' + parts.slice(1).join('');
         const p = s.split('.');
-        if(p.length === 2) s = p[0] + '.' + p[1].slice(0, 3);
+        if(p.length === 2) s = p[0] + '.' + p[1].slice(0, 2);
         el.value = s;
+      }
+
+      function sanitizeMoneyInput_(el){
+        // Permite escribir en formato AR: 4.859,60 (y también 4859.60).
+        // Nota UX: si hay coma, eliminamos puntos de miles mientras se escribe para evitar estados inválidos.
+        if(!el) return;
+        let s = String(el.value ?? '');
+        s = s.replace(/[^\d.,]/g, '');
+
+        const commaPos = s.indexOf(',');
+        if(commaPos >= 0){
+          const before = s.slice(0, commaPos).replace(/[.,]/g, ''); // miles fuera
+          const after = s.slice(commaPos + 1).replace(/[^\d]/g, '').slice(0, 2);
+          s = before + ',' + after;
+        }else{
+          const parts = s.split('.');
+          const before = (parts[0] || '').replace(/[^\d]/g, '');
+          const after = (parts[1] || '').replace(/[^\d]/g, '').slice(0, 2);
+          s = after ? (before + '.' + after) : before;
+        }
+
+        // Evita enteros enormes por pegado accidental
+        const pp = s.split(/[.,]/);
+        if(pp[0] && pp[0].length > 9) {
+          const intPart = pp[0].slice(0, 9);
+          const sep = s.includes(',') ? ',' : (s.includes('.') ? '.' : '');
+          const dec = (sep ? (s.split(sep)[1] || '') : '');
+          s = sep ? (intPart + sep + dec) : intPart;
+        }
+        el.value = s;
+      }
+
+      function parseMoney_(raw){
+        const s0 = String(raw ?? '').trim();
+        if(s0 === '') return null;
+        let s = s0.replace(/\s+/g, '').replace(/\$/g, '');
+        // Si tiene coma, asumimos coma decimal y punto miles
+        if(s.includes(',')){
+          s = s.replace(/\./g, '').replace(/,/g, '.');
+        }else{
+          // Si tiene múltiples puntos, dejamos el último como decimal y el resto como miles
+          const parts = s.split('.');
+          if(parts.length > 2){
+            const dec = parts.pop();
+            s = parts.join('') + '.' + dec;
+          }
+        }
+        s = s.replace(/[^\d.]/g, '');
+        if(s === '' || s === '.') return null;
+        const n = Number(s);
+        if(!Number.isFinite(n) || n < 0) return null;
+        return Math.round(n * 100) / 100;
+      }
+
+      function formatMoneyPlain_(n){
+        const x = Number(n ?? 0);
+        const v = Number.isFinite(x) ? x : 0;
+        return new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
       }
 
       function sanitizeNonNegativeNumber_(el){
@@ -263,19 +358,14 @@
       }
 
       function getStockKg_(){
-        const v = String(byId('Stock') && byId('Stock').value || '').trim();
-        if(v === '') return null;
-        const n = Number(String(v).replace(/,/g,'.'));
-        if(!Number.isFinite(n) || n < 0) return null;
-        return n;
+        // Stock siempre se establece en 0 para productos nuevos, o se mantiene el actual al editar
+        return null; // Se maneja en guardar()
       }
 
       function getPrecioField_(id){
         const v = String(byId(id) && byId(id).value || '').trim();
         if(v === '') return null;
-        const n = Number(v);
-        if(!Number.isFinite(n) || n < 0) return null;
-        return n;
+        return parseMoney_(v);
       }
 
       function updateGuardarState_(){
@@ -285,12 +375,12 @@
         const pe = getPrecioField_('PrecioEspecial');
         const pma = getPrecioField_('PrecioMayorista');
         const pmi = getPrecioField_('PrecioMinorista');
-        const stock = getStockKg_();
+        const pl = getPrecioField_('PrecioLista');
         const dup = isNombreDuplicado_();
         updateNombreDupUi_();
-        // Requisito mínimo: nombre + stock + al menos 1 precio cargado
-        const hasAnyPrice = (pe !== null) || (pma !== null) || (pmi !== null);
-        const ok = !!nombre && hasAnyPrice && (stock !== null) && !dup;
+        // Requisito mínimo: nombre + al menos 1 precio cargado (stock siempre es 0 para nuevos)
+        const hasAnyPrice = (pe !== null) || (pma !== null) || (pmi !== null) || (pl !== null);
+        const ok = !!nombre && hasAnyPrice && !dup;
         btn.disabled = !ok;
       }
 
@@ -300,7 +390,7 @@
         byId('PrecioEspecial').value = '';
         byId('PrecioMayorista').value = '';
         byId('PrecioMinorista').value = '';
-        byId('Stock').value = '';
+        byId('PrecioLista').value = '';
         byId('btnEliminar').style.display = 'none';
         showEdit();
         updateGuardarState_();
@@ -314,10 +404,12 @@
         const pe = (p.PrecioEspecial ?? p.PrecioUnitario ?? 0);
         const pma = (p.PrecioMayorista ?? p.PrecioUnitario ?? 0);
         const pmi = (p.PrecioMinorista ?? p.PrecioUnitario ?? 0);
-        byId('PrecioEspecial').value = String(Math.max(0, Number(pe || 0)));
-        byId('PrecioMayorista').value = String(Math.max(0, Number(pma || 0)));
-        byId('PrecioMinorista').value = String(Math.max(0, Number(pmi || 0)));
-        byId('Stock').value = String(Math.max(0, Number(p.Stock || 0)));
+        const pl = (p.PrecioLista ?? p.PrecioMinorista ?? p.PrecioUnitario ?? 0);
+        byId('PrecioEspecial').value = formatMoneyPlain_(Math.max(0, Number(pe || 0)));
+        byId('PrecioMayorista').value = formatMoneyPlain_(Math.max(0, Number(pma || 0)));
+        byId('PrecioMinorista').value = formatMoneyPlain_(Math.max(0, Number(pmi || 0)));
+        byId('PrecioLista').value = formatMoneyPlain_(Math.max(0, Number(pl || 0)));
+        // Stock se mantiene automáticamente al editar (no se muestra en el formulario)
         byId('btnEliminar').style.display = '';
         showEdit();
         updateGuardarState_();
@@ -350,9 +442,10 @@
         showStatus('Guardando…', 'warn');
         const nombreNorm = normalizeNombre_(byId('Nombre').value);
         byId('Nombre').value = nombreNorm;
-        sanitizeNonNegativeNumber_(byId('PrecioEspecial'));
-        sanitizeNonNegativeNumber_(byId('PrecioMayorista'));
-        sanitizeNonNegativeNumber_(byId('PrecioMinorista'));
+        sanitizeMoneyInput_(byId('PrecioEspecial'));
+        sanitizeMoneyInput_(byId('PrecioMayorista'));
+        sanitizeMoneyInput_(byId('PrecioMinorista'));
+        sanitizeMoneyInput_(byId('PrecioLista'));
         updateGuardarState_();
         if(byId('btnGuardar') && byId('btnGuardar').disabled) return;
 
@@ -360,17 +453,28 @@
         const pe0 = getPrecioField_('PrecioEspecial');
         const pma0 = getPrecioField_('PrecioMayorista');
         const pmi0 = getPrecioField_('PrecioMinorista');
-        const base = (pmi0 !== null) ? pmi0 : ((pma0 !== null) ? pma0 : (pe0 !== null ? pe0 : 0));
+        const pl0 = getPrecioField_('PrecioLista');
+        const base = (pl0 !== null) ? pl0 : ((pmi0 !== null) ? pmi0 : ((pma0 !== null) ? pma0 : (pe0 !== null ? pe0 : 0)));
         const pe = (pe0 !== null) ? pe0 : base;
         const pma = (pma0 !== null) ? pma0 : base;
         const pmi = (pmi0 !== null) ? pmi0 : base;
+        const pl = (pl0 !== null) ? pl0 : base;
+
+        // Stock: 0 para productos nuevos, o mantener el actual al editar
+        let stockValue = 0;
+        if(EDIT_ID){
+          // Al editar, mantener el stock actual del producto
+          const p = LIST.find(x => x.ID === EDIT_ID);
+          if(p) stockValue = Number(p.Stock || 0);
+        }
 
         const payload = {
           Nombre: nombreNorm,
           PrecioEspecial: Number(pe || 0),
           PrecioMayorista: Number(pma || 0),
           PrecioMinorista: Number(pmi || 0),
-          Stock: Number(getStockKg_() || 0)
+          PrecioLista: Number(pl || 0),
+          Stock: stockValue
         };
 
         setLoading(true);
@@ -404,10 +508,10 @@
       try{
         // Validación en tiempo real
         byId('Nombre').addEventListener('input', function(){ sanitizeNombreInput_(byId('Nombre')); updateGuardarState_(); });
-        byId('PrecioEspecial').addEventListener('input', function(){ sanitizeNonNegativeNumber_(byId('PrecioEspecial')); updateGuardarState_(); });
-        byId('PrecioMayorista').addEventListener('input', function(){ sanitizeNonNegativeNumber_(byId('PrecioMayorista')); updateGuardarState_(); });
-        byId('PrecioMinorista').addEventListener('input', function(){ sanitizeNonNegativeNumber_(byId('PrecioMinorista')); updateGuardarState_(); });
-        byId('Stock').addEventListener('input', function(){ sanitizeKgInput_(byId('Stock')); updateGuardarState_(); });
+        byId('PrecioEspecial').addEventListener('input', function(){ sanitizeMoneyInput_(byId('PrecioEspecial')); updateGuardarState_(); });
+        byId('PrecioMayorista').addEventListener('input', function(){ sanitizeMoneyInput_(byId('PrecioMayorista')); updateGuardarState_(); });
+        byId('PrecioMinorista').addEventListener('input', function(){ sanitizeMoneyInput_(byId('PrecioMinorista')); updateGuardarState_(); });
+        byId('PrecioLista').addEventListener('input', function(){ sanitizeMoneyInput_(byId('PrecioLista')); updateGuardarState_(); });
         cargar();
       }catch(e){
         const el = document.getElementById('fpFallback');

@@ -38,8 +38,11 @@
   }
 
   function formatCurrency(v){
-    const n = Number(v || 0);
-    return '$' + n.toFixed(2);
+    const n = Number(v ?? 0);
+    const x = Number.isFinite(n) ? n : 0;
+    // Formato requerido: 100.000,00 (sin espacio)
+    const s = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x);
+    return '$' + s;
   }
 
   function showStatus(msg, type){

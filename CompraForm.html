@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= include('Styles'); ?>
+    <style>
+      body.fp-comp .fp-btn{
+        min-height:44px;
+        padding:12px 16px;
+        border-radius:14px;
+        box-shadow:none;
+        font-weight:normal;
+      }
+      body.fp-comp .fp-btn{
+        background:#f1f5f9;
+        border-color:#cbd5e1;
+        color:#0f172a;
+      }
+      body.fp-comp .fp-btn:hover{ filter:brightness(0.98); border-color:#94a3b8; }
+      body.fp-comp .fp-btn-primary{
+        background:#dbeafe;
+        border-color:#93c5fd;
+        color:#1d4ed8;
+      }
+      body.fp-comp .fp-btn-primary:hover{ filter:brightness(0.98); }
+      body.fp-comp .fp-help.fp-err{ display:none; color:#b91c1c; margin-top:6px; font-weight:normal; }
+      .mgrid{ display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+      .mgrid .full{ grid-column: 1 / -1; }
+      .meta{ color:#64748b; font-size:12px; margin-top:6px; }
+      .tot{
+        display:flex; justify-content:space-between; align-items:center;
+        margin-top:12px; padding:10px 12px;
+        border:1px solid rgba(15,23,42,.08);
+        border-radius:14px; background:rgba(15,23,42,.02);
+      }
+      .tot .k{ color:#64748b; font-size:12px; }
+      .tot .v{ font-size:18px; font-weight:800; color:#0f172a; }
+
+      /* Badge de carrito: rojo pastel si 0, verde si >=1 */
+      .fp-badge.fp-badge-soft-red{
+        background:#fee2e2;
+        color:#991b1b;
+        border:1px solid rgba(153,27,27,.18);
+      }
+      .fp-badge.fp-badge-soft-green{
+        background:#dcfce7;
+        color:#166534;
+        border:1px solid rgba(22,101,52,.18);
+      }
+
+      /* Botones de confirmación (pastel) */
+      .again-no{
+        background:#fee2e2 !important;
+        border-color:#fecaca !important;
+        color:#991b1b !important;
+      }
+      .again-yes{
+        background:#dcfce7 !important;
+        border-color:#86efac !important;
+        color:#166534 !important;
+      }
+    </style>
+  </head>
+  <body class="fp-comp">
+    <div class="fp-wrap">
+      <div class="fp-header">
+        <div>
+          <div class="fp-title">Registrar compra</div>
+        </div>
+      </div>
+
+      <div class="fp-card">
+        <div class="mgrid">
+          <div class="full">
+            <label>Producto</label>
+            <select id="producto" onchange="onProductoChange_(); updateFormState_()"></select>
+            <div class="meta" id="prodMeta">Stock: -</div>
+          </div>
+
+          <div>
+            <label>Kg ingresados</label>
+            <input id="kg" type="text" inputmode="decimal" placeholder="Ej: 12.50" oninput="sanitizeKg_(this); onCalc_(); updateFormState_()" />
+            <div class="fp-help fp-err" id="kgErr">Ingresá Kg mayor a 0.</div>
+          </div>
+
+          <div class="full">
+            <div class="tot">
+              <div class="k">Total ítem</div>
+              <div class="v" id="totalItemTxt">$0,00</div>
+            </div>
+          </div>
+
+          <div>
+            <label>Proveedor (opcional)</label>
+            <input id="proveedor" type="text" placeholder="Ej: Frigorífico X" oninput="sanitizeText_(this)" />
+          </div>
+          <div>
+            <label>Descripción (opcional)</label>
+            <input id="descripcion" type="text" placeholder="Ej: Remito 123" oninput="sanitizeText_(this)" />
+          </div>
+
+          <div class="full" style="margin-top:10px">
+            <div class="fp-row" style="gap:12px; align-items:center; justify-content:space-between">
+              <div class="fp-row" style="gap:10px; align-items:center">
+                <div class="fp-title" style="font-size:14px">Productos</div>
+                <span class="fp-badge fp-badge-soft-red" id="cartCount">0 ítems</span>
+              </div>
+              <div class="fp-row" style="gap:10px; align-items:center">
+                <button class="fp-btn fp-btn-primary" id="btnAddItem" type="button" onclick="addItem()" disabled>Agregar al carrito</button>
+                <span class="fp-badge" id="addOk" style="display:none; background:#dcfce7; border:1px solid #86efac; color:#166534; font-weight:900">Agregado ✓</span>
+              </div>
+            </div>
+            <div id="cartBox" style="margin-top:10px"></div>
+            <div class="tot" style="margin-top:10px">
+              <div class="k">Total compra</div>
+              <div class="v" id="totalCompraTxt">$0,00</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="fp-actions" style="margin-top:14px">
+          <button class="fp-btn" onclick="google.script.host.close()">Cancelar</button>
+          <button class="fp-btn fp-btn-primary" id="btnGuardar" onclick="guardar()" disabled>Guardar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="fp-overlay" id="fpOverlay"><div class="fp-loader"></div></div>
+    <div class="fp-toast" id="fpToast"><div class="t">Avícola Baccaro</div><div class="m"></div></div>
+
+    <!-- Confirmación post-guardado -->
+    <div class="fp-overlay" id="againBackdrop" style="display:none; align-items:center; justify-content:center; padding:32px; background:rgba(15,23,42,.35); z-index:9999">
+      <div class="fp-card" style="width:min(440px, 84vw); border-radius:18px; border:1px solid rgba(15,23,42,.10); box-shadow:0 18px 60px rgba(15,23,42,.18); padding:22px 20px; min-height:170px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center">
+        <div class="fp-title" style="font-size:16px; width:100%">¿Desea ingresar otra compra?</div>
+        <div class="fp-actions" style="margin-top:16px; display:flex; justify-content:center; gap:12px">
+          <button class="fp-btn again-no" onclick="onAgain_(false)">No</button>
+          <button class="fp-btn again-yes" onclick="onAgain_(true)">Sí</button>
+        </div>
+      </div>
+    </div>
+
+    <?!= include('ClientUtils'); ?>
+    <script>
+      let PRODUCTOS = [];
+      let CART = []; // [{ProductoID, Kg}]
+
+      function byId(id){ return document.getElementById(id); }
+
+      function money_(n){
+        const x = Number(n || 0);
+        return Number.isFinite(x) ? (Math.round(x * 100) / 100) : 0;
+      }
+
+      function sanitizeText_(el){
+        if(!el) return;
+        el.value = String(el.value || '').replace(/^\s+/g, '').replace(/\s{2,}/g, ' ');
+      }
+
+      function sanitizeKg_(el){
+        if(!el) return;
+        let s = String(el.value || '');
+        s = s.replace(/[^\d.,]/g, '').replace(',', '.');
+        const parts = s.split('.');
+        if(parts.length > 2) s = parts[0] + '.' + parts.slice(1).join('');
+        const p = s.split('.');
+        if(p.length === 2) s = p[0] + '.' + p[1].slice(0, 2);
+        el.value = s;
+      }
+
+      function parseKg_(s){
+        const n = Number(String(s || '').replace(',', '.'));
+        return Number.isFinite(n) ? n : 0;
+      }
+
+      function costoKgFromProd_(p){
+        if(!p) return 0;
+        const n = Number(p.PrecioLista ?? 0);
+        return Number.isFinite(n) ? money_(n) : 0;
+      }
+
+      function setWarn_(id, on){
+        const el = byId(id);
+        if(!el) return;
+        el.style.display = on ? '' : 'none';
+      }
+
+      function fillProductos_(){
+        const sel = byId('producto');
+        sel.innerHTML = '';
+        const ph = document.createElement('option');
+        ph.value = '';
+        ph.textContent = 'Seleccionar...';
+        sel.appendChild(ph);
+        PRODUCTOS.forEach(p => {
+          const opt = document.createElement('option');
+          opt.value = p.ID;
+          opt.textContent = p.Nombre ? `${p.Nombre}` : p.ID;
+          sel.appendChild(opt);
+        });
+      }
+
+      function onProductoChange_(){
+        const pid = byId('producto').value;
+        const p = PRODUCTOS.find(x => x.ID === pid);
+        if(!p){
+          byId('prodMeta').textContent = 'Stock: -';
+          return;
+        }
+        const stock = Number(p.Stock || 0);
+        byId('prodMeta').textContent = `Stock actual: ${stock.toFixed(2)} Kg`;
+      }
+
+      function onCalc_(){
+        const kg = money_(parseKg_(byId('kg').value));
+        const pid = String(byId('producto').value || '').trim();
+        const p = PRODUCTOS.find(x => x.ID === pid);
+        const c = money_(costoKgFromProd_(p));
+        const total = money_(kg * c);
+        byId('totalItemTxt').textContent = formatCurrency(total);
+      }
+
+      function totalCompra_(){
+        return money_(CART.reduce((a, it) => {
+          const p = PRODUCTOS.find(x => x.ID === it.ProductoID);
+          const c = money_(costoKgFromProd_(p));
+          return a + money_((Number(it.Kg || 0) * c));
+        }, 0));
+      }
+
+      function renderCart_(){
+        const badge = byId('cartCount');
+        if(badge){
+          badge.textContent = CART.length + (CART.length === 1 ? ' ítem' : ' ítems');
+          badge.classList.remove('fp-badge-soft-red', 'fp-badge-soft-green');
+          badge.classList.add(CART.length ? 'fp-badge-soft-green' : 'fp-badge-soft-red');
+        }
+
+        const box = byId('cartBox');
+        if(!box) return;
+        if(!CART.length){
+          box.innerHTML = '<div class="fp-help">Sin productos todavía.</div>';
+          return;
+        }
+
+        const esc = (v) => String(v || '')
+          .replace(/&/g,'&amp;')
+          .replace(/</g,'&lt;')
+          .replace(/>/g,'&gt;')
+          .replace(/"/g,'&quot;')
+          .replace(/'/g,'&#39;');
+
+        let html = '<div style="overflow:auto"><table style="width:100%; border-collapse:collapse">';
+        html += '<tr><th style="text-align:left; padding:6px 4px">Producto</th><th style="text-align:right; padding:6px 4px">Kg</th><th style="text-align:right; padding:6px 4px">Total</th><th></th></tr>';
+        CART.forEach((it, idx) => {
+          const p = PRODUCTOS.find(x => x.ID === it.ProductoID);
+          const name = p ? String(p.Nombre || it.ProductoID) : String(it.ProductoID);
+          const kg = money_(Number(it.Kg || 0));
+          const c = money_(costoKgFromProd_(p));
+          const tot = money_(kg * c);
+          html += '<tr style="border-top:1px solid rgba(15,23,42,.10)">';
+          html += '<td style="padding:6px 4px">'+esc(name)+'</td>';
+          html += '<td style="padding:6px 4px; text-align:right">'+kg.toFixed(2)+' Kg</td>';
+          html += '<td style="padding:6px 4px; text-align:right">'+formatCurrency(tot)+'</td>';
+          html += '<td style="padding:6px 4px; text-align:right"><button class="fp-btn" type="button" onclick="removeItem_('+idx+')">Quitar</button></td>';
+          html += '</tr>';
+        });
+        html += '</table></div>';
+        box.innerHTML = html;
+      }
+
+      let addOkTimer_ = null;
+      function showAddOk_(){
+        const el = byId('addOk');
+        if(!el) return;
+        el.style.display = '';
+        try{ el.animate([{ transform:'scale(0.98)', opacity:0.6 }, { transform:'scale(1)', opacity:1 }], { duration:160, easing:'ease-out' }); }catch(e){}
+        if(addOkTimer_) clearTimeout(addOkTimer_);
+        addOkTimer_ = setTimeout(function(){ el.style.display = 'none'; }, 1200);
+      }
+
+      function addItem(){
+        const pid = String(byId('producto').value || '').trim();
+        sanitizeKg_(byId('kg'));
+        const kg = money_(parseKg_(byId('kg').value));
+        if(!pid){ showStatus('Seleccioná un producto', 'bad'); return; }
+        if(!kg || kg <= 0){ showStatus('Ingresá Kg válido', 'bad'); return; }
+        const p = PRODUCTOS.find(x => x.ID === pid);
+        const c = money_(costoKgFromProd_(p));
+        if(!c || c <= 0){ showStatus('El producto no tiene costo/Kg cargado', 'bad'); return; }
+
+        const existing = CART.find(x => x.ProductoID === pid);
+        if(existing) existing.Kg = money_(Number(existing.Kg || 0) + kg);
+        else CART.push({ ProductoID: pid, Kg: kg });
+
+        // Limpiar inputs para cargar otro producto
+        byId('producto').value = '';
+        byId('kg').value = '';
+        byId('prodMeta').textContent = 'Stock: -';
+        onCalc_();
+        showAddOk_();
+        renderCart_();
+        byId('totalCompraTxt').textContent = formatCurrency(totalCompra_());
+        updateFormState_();
+        try{ byId('producto').focus(); }catch(e){}
+      }
+
+      function removeItem_(idx){
+        const i = Number(idx);
+        if(!Number.isFinite(i)) return;
+        CART = CART.filter((_, j) => j !== i);
+        renderCart_();
+        byId('totalCompraTxt').textContent = formatCurrency(totalCompra_());
+        updateFormState_();
+      }
+
+      function showAgainModal_(on){
+        const el = byId('againBackdrop');
+        if(!el) return;
+        el.style.display = on ? 'flex' : 'none';
+      }
+
+      function resetForm_(){
+        const sel = byId('producto');
+        if(sel) sel.value = '';
+        byId('kg').value = '';
+        byId('proveedor').value = '';
+        byId('descripcion').value = '';
+        CART = [];
+        byId('prodMeta').textContent = 'Stock: -';
+        byId('totalItemTxt').textContent = formatCurrency(0);
+        byId('totalCompraTxt').textContent = formatCurrency(0);
+        renderCart_();
+        updateFormState_();
+        try { window.scrollTo(0,0); } catch(e) {}
+      }
+
+      function onAgain_(yes){
+        showAgainModal_(false);
+        if(yes){
+          // UX: mostrar loading ~1s antes de volver al formulario limpio
+          setLoading(true);
+          setTimeout(function(){
+            setLoading(false);
+            resetForm_();
+          }, 1000);
+          return;
+        }
+        try { google.script.host.close(); } catch(e) {}
+      }
+
+      function updateFormState_(){
+        const pid = String(byId('producto').value || '').trim();
+        const kg = money_(parseKg_(byId('kg').value));
+        const kgOk = kg > 0;
+        setWarn_('kgErr', !!byId('kg').value && !kgOk);
+        byId('btnAddItem').disabled = !(!!pid && kgOk);
+        byId('btnGuardar').disabled = !(CART.length > 0);
+        byId('totalCompraTxt').textContent = formatCurrency(totalCompra_());
+      }
+
+      function cargarBootstrap_(){
+        setLoading(true);
+        runGs('getCompraBootstrap', [], function(res){
+          PRODUCTOS = (res.data && res.data.productos) ? res.data.productos : [];
+          fillProductos_();
+          onProductoChange_();
+          setLoading(false);
+        }, function(){ setLoading(false); });
+      }
+
+      function guardar(){
+        updateFormState_();
+        if(byId('btnGuardar').disabled) return;
+        if(!CART.length){ showStatus('Agregá al menos 1 producto', 'bad'); return; }
+        const payload = {
+          Items: CART.slice().map(it => ({
+            ProductoID: it.ProductoID,
+            Kg: money_(it.Kg),
+          })),
+          Proveedor: byId('proveedor').value,
+          Descripcion: byId('descripcion').value
+        };
+        setLoading(true);
+        byId('btnGuardar').disabled = true;
+        runGs('registrarCompra', [payload], function(){
+          setLoading(false);
+          showStatus('Compra registrada', 'ok');
+          byId('btnGuardar').disabled = false;
+          showAgainModal_(true);
+        }, function(){
+          setLoading(false);
+          byId('btnGuardar').disabled = false;
+        });
+      }
+
+      cargarBootstrap_();
+      onCalc_();
+      updateFormState_();
+      renderCart_();
+    </script>
+  </body>
+</html>
+

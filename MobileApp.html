@@ -6,8 +6,22 @@
     <?!= include('Styles'); ?>
     <style>
       /* MobileApp overrides (mobile-first) */
+      html, body{ height:100%; overflow:hidden; }
       body{ background: #f3f6fb; }
-      .fp-mobile{ max-width:none !important; padding:0 !important; }
+      .fp-mobile{
+        max-width:none !important;
+        padding:0 !important;
+        height:100vh;
+        display:flex;
+        flex-direction:column;
+        min-height:0;
+      }
+      #appContent{
+        flex:1 1 auto;
+        display:flex;
+        flex-direction:column;
+        min-height:0; /* clave para que el overflow funcione dentro de flex */
+      }
       .fp-appbar{
         position: sticky;
         top: 0;
@@ -22,8 +36,11 @@
       .fp-appbar .r{ display:flex; gap:8px; align-items:center; justify-content:space-between; }
 
       .fp-content{
-        /* espacio para la barra inferior fija (y safe area iOS) */
-        padding: 10px 12px calc(280px + env(safe-area-inset-bottom));
+        flex: 1 1 auto;
+        min-height:0;
+        overflow:auto;
+        -webkit-overflow-scrolling: touch;
+        padding: 10px 12px 12px;
       }
       .fp-panel{
         background:#ffffff;
@@ -156,15 +173,16 @@
       }
 
       .fp-stickybar{
-        position: fixed;
-        left: 0;
-        right: 0;
-        bottom: 0;
+        position: relative;
+        left: auto;
+        right: auto;
+        bottom: auto;
         z-index: 60;
         background: rgba(255,255,255,.92);
         backdrop-filter: blur(10px);
         border-top: 1px solid rgba(15,23,42,.10);
         padding: 22px 18px calc(22px + env(safe-area-inset-bottom));
+        flex: 0 0 auto;
       }
       .fp-stickybar .inner{
         max-width: none;
@@ -203,6 +221,98 @@
 
       /* Reduce ruido visual en móvil */
       .fp-foot{ display:none; }
+
+      /* Saldo cuenta corriente (más visible) */
+      .fp-ccsaldo{
+        display:inline-flex;
+        align-items:center;
+        gap:10px;
+        margin-top:10px;
+        padding:10px 12px;
+        border-radius:14px;
+        border:1px solid rgba(15,23,42,.12);
+        background: rgba(15,23,42,.03);
+        font-size:28px;
+        font-weight:900;
+        color:#0f172a;
+      }
+      .fp-ccsaldo.is-debt{
+        background:#fee2e2;
+        border-color: rgba(153,27,27,.18);
+        color:#991b1b;
+      }
+      .fp-ccsaldo.is-credit{
+        background:#dcfce7;
+        border-color: rgba(22,101,52,.18);
+        color:#166534;
+      }
+      .fp-ccsaldo.is-zero{
+        background:#f1f5f9;
+        border-color: rgba(100,116,139,.20);
+        color:#334155;
+      }
+
+      /* Modal "Venta guardada" */
+      .fp-ok-backdrop{
+        display:none;
+        align-items:center;
+        justify-content:center;
+        padding:18px;
+        background:rgba(15,23,42,.45);
+        z-index: 80; /* arriba del stickybar (60) */
+      }
+      .fp-ok-card{
+        width:min(720px, 92vw);
+        background:#ffffff;
+        border:1px solid rgba(15,23,42,.10);
+        border-radius:22px;
+        box-shadow:0 18px 60px rgba(15,23,42,.22);
+        padding: 22px 18px;
+        text-align:center;
+      }
+      .fp-ok-icon{
+        width:92px;
+        height:92px;
+        border-radius:999px;
+        background:#dcfce7;
+        border:1px solid rgba(22,101,52,.18);
+        display:flex;
+        align-items:center;
+        justify-content:center;
+        margin: 4px auto 14px auto;
+        color:#166534;
+        font-size:54px;
+        font-weight:1000;
+        line-height:1;
+      }
+      .fp-ok-title{
+        font-size:44px;
+        font-weight:1000;
+        color:#0f172a;
+      }
+      .fp-ok-sub{
+        margin-top:10px;
+        font-size:30px;
+        font-weight:900;
+        color:#0f172a;
+      }
+      .fp-ok-note{
+        margin-top:10px;
+        font-size:26px;
+        color:#64748b;
+        font-weight:800;
+      }
+      .fp-ok-badge-warn{
+        display:inline-block;
+        margin-top:12px;
+        padding:10px 12px;
+        border-radius:999px;
+        border:1px solid rgba(180,83,9,.22);
+        background:#ffedd5;
+        color:#b45309;
+        font-weight:1000;
+        font-size:24px;
+      }
     </style>
   </head>
   <body>
@@ -218,6 +328,7 @@
         </div>
       </div>
 
+      <div id="appContent" style="display:none">
       <div class="fp-content">
         <div class="fp-panel">
           <div class="fp-field">
@@ -235,6 +346,7 @@
             </div>
             <div class="fp-field-control">
               <select id="cliente"></select>
+              <div id="ccSaldoInfo" class="fp-ccsaldo" style="display:none"></div>
             </div>
           </div>
 
@@ -262,9 +374,10 @@
             <div style="margin-top:10px">
               <input id="cantidad" inputmode="decimal" type="text" autocomplete="off" placeholder="Ej: 2.50" />
             </div>
-            <div class="fp-radio-help" id="stockWarn" style="display:none; margin-top:10px; color:#b91c1c; font-weight:900">Se superó el stock disponible</div>
+            <div class="fp-radio-help" id="stockWarn" style="display:none; margin-top:10px; color:#b91c1c; font-weight:900">Stock insuficiente</div>
             <div class="fp-row" style="margin-top:12px; gap:12px; align-items:center; justify-content:space-between">
               <button class="fp-btn fp-btn-primary" id="btnAddItem" type="button" onclick="addItem()" disabled>Agregar al carrito</button>
+              <span class="fp-badge" id="addOk" style="display:none; background:#dcfce7; border:1px solid #86efac; color:#166534; font-weight:900">Agregado ✓</span>
               <span class="fp-badge" id="cartCount">0 ítems</span>
             </div>
             <div id="cartBox" style="margin-top:10px"></div>
@@ -320,9 +433,21 @@
         <button class="fp-btn fp-btn-primary" type="button" id="btnGuardar" onclick="guardar()">Guardar</button>
       </div>
     </div>
+    </div><!-- /#appContent -->
 
     <div class="fp-overlay" id="fpOverlay"><div class="fp-loader"></div></div>
     <div class="fp-toast" id="fpToast"><div class="t">Avícola Baccaro</div><div class="m"></div></div>
+    <div class="fp-overlay fp-ok-backdrop" id="ventaOkBackdrop" onclick="closeVentaOk_()">
+      <div class="fp-ok-card" onclick="event.stopPropagation()">
+        <div class="fp-ok-icon">✓</div>
+        <div class="fp-ok-title">Venta guardada</div>
+        <div class="fp-ok-sub" id="ventaOkTotal"></div>
+        <div class="fp-ok-note" id="ventaOkNote">Listo.</div>
+        <div id="ventaOkPend" style="display:none">
+          <span class="fp-ok-badge-warn">Comprobante pendiente</span>
+        </div>
+      </div>
+    </div>
     <div class="fp-overlay" id="montoModal" style="display:none; align-items:flex-start; justify-content:center; padding:18px; overflow:auto">
       <div class="fp-panel" style="width:100%; max-width:720px; max-height:calc(100vh - 36px); overflow:auto">
         <div class="fp-row" style="justify-content:space-between; align-items:center">
@@ -344,6 +469,8 @@
     <?!= include('ClientUtils'); ?>
     <script type="application/json" id="fpPaymentMethods"><?!= paymentMethods ?></script>
     <script>
+      // Ocultar contenido hasta terminar bootstrap
+      try{ const app = document.getElementById('appContent'); if(app) app.style.display = 'none'; }catch(e){}
       let BOOT = { productos:[], clientes:[], vehiculos:[], paymentMethods:[] };
       const PM_FROM_TEMPLATE = (function(){
         try{
@@ -362,8 +489,10 @@
       let comprobanteUrl = '';
       let CART = [];  // [{ProductoID, Cantidad}]
       let payMode = ''; // 'Efectivo' | 'Cheque' | 'Mercado Pago' | 'Mixto'
-      let priceTier = 'minorista'; // 'minorista' | 'mayorista' | 'especial'
+      let priceTier = 'minorista'; // 'minorista' | 'mayorista' | 'especial' | 'lista'
       let manualPagos = null; // null => reparto automático; o [{FormaPago, Monto}]
+      let allowNegativeStock = true;
+      let CC_SALDO_BY_CLIENTE = {}; // ClienteID -> saldo (number)
 
       function opt(value, label){
         const o = document.createElement('option');
@@ -402,7 +531,7 @@
         const parts = s.split('.');
         if(parts.length > 2) s = parts[0] + '.' + parts.slice(1).join('');
         const p = s.split('.');
-        if(p.length === 2) s = p[0] + '.' + p[1].slice(0, 3);
+        if(p.length === 2) s = p[0] + '.' + p[1].slice(0, 2);
         const pp = s.split('.');
         if(pp[0] && pp[0].length > 9) pp[0] = pp[0].slice(0, 9);
         el.value = pp.length === 2 ? (pp[0] + '.' + (pp[1] || '')) : pp[0];
@@ -424,13 +553,22 @@
         const prod = getProducto(byId('producto').value);
         const stock = prod ? Number(prod.Stock || 0) : 0;
         const cant = parseKg_(byId('cantidad').value);
-        const ok = !!prod && Number.isFinite(cant) && cant > 0 && cant <= stock;
+        const ok = !!prod && Number.isFinite(cant) && cant > 0 && (allowNegativeStock || cant <= stock);
         btn.disabled = !ok;
 
         const warn = byId('stockWarn');
         if(warn){
           const show = !!prod && Number.isFinite(cant) && cant > stock;
           warn.style.display = show ? '' : 'none';
+          if(show){
+            if(allowNegativeStock){
+              warn.style.color = '#b45309';
+              warn.textContent = 'El stock quedará negativo';
+            }else{
+              warn.style.color = '#b91c1c';
+              warn.textContent = 'Stock insuficiente';
+            }
+          }
         }
       }
 
@@ -461,22 +599,22 @@
         const s = String(v || '').toLowerCase().replace(/\s+/g,'');
         return s === 'mercadopago' || s === 'mercado_pago' || s === 'mp';
       }
+      function isCuentaCorriente_(v){
+        return String(v || '').trim().toLowerCase() === 'cuenta corriente';
+      }
 
       function escapeHtml_(s){
         return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
       }
 
       function totalCart_(){
-        const cli = getCliente(byId('cliente').value);
-        const descPct = cli ? Number(cli['Descuento%'] || 0) : 0;
         let tot = 0;
         (CART || []).forEach(function(it){
           const prod = getProducto(it.ProductoID);
           if(!prod) return;
           const pu = getPrecioUnit_(prod);
           const cant = Number(it.Cantidad || 0);
-          const desc = pu * (descPct/100) * cant;
-          tot += (pu * cant) - desc;
+          tot += (pu * cant);
         });
         return money_(tot);
       }
@@ -562,13 +700,30 @@
         if(!cant || cant <= 0) { showStatus('Ingresá una cantidad válida', 'bad'); return; }
         const prod = getProducto(pid);
         const stock = prod ? Number(prod.Stock || 0) : 0;
-        if(cant > stock){ showStatus(`Stock insuficiente. Stock actual: ${stock.toFixed(2)} Kg`, 'bad'); return; }
+        if(!allowNegativeStock && cant > stock){ showStatus(`Stock insuficiente. Stock actual: ${stock.toFixed(2)} Kg`, 'bad'); return; }
         const existing = CART.find(x => x.ProductoID === pid);
         if(existing) existing.Cantidad = Number(existing.Cantidad || 0) + cant;
         else CART.push({ ProductoID: pid, Cantidad: cant });
+        // Limpiar form para cargar otro producto
         byId('cantidad').value = '';
+        byId('producto').value = '';
+        try{ syncSelectPlaceholderStyle_(); }catch(e){}
+        showAddOk_();
         renderCart_();
         recalc();
+        try{ byId('producto').focus(); }catch(e){}
+      }
+
+      let addOkTimer_ = null;
+      function showAddOk_(){
+        const el = byId('addOk');
+        if(!el) return;
+        el.style.display = '';
+        try{ el.animate([{ transform:'scale(0.98)', opacity:0.6 }, { transform:'scale(1)', opacity:1 }], { duration:160, easing:'ease-out' }); }catch(e){}
+        if(addOkTimer_) clearTimeout(addOkTimer_);
+        addOkTimer_ = setTimeout(function(){
+          el.style.display = 'none';
+        }, 1200);
       }
 
       function removeItem(pid){
@@ -609,7 +764,7 @@
       function computePagos_(){
         const tot = totalCart_();
         const methods = getSelectedPaymentMethods_();
-        const order = ['Efectivo','Cheque','Mercado Pago'];
+        const order = ['Efectivo','Cheque','Mercado Pago','Cuenta corriente'];
         const normalized = order.filter(x => methods.includes(x));
         methods.forEach(m => { if(!normalized.includes(m)) normalized.push(m); });
         if(Array.isArray(manualPagos) && manualPagos.length){
@@ -655,7 +810,7 @@
         const box = byId('payModeRadios');
         if(box){
           box.innerHTML = '';
-          const options = ['Efectivo', 'Cheque', 'Mercado Pago', 'Mixto'];
+          const options = ['Efectivo', 'Cheque', 'Mercado Pago', 'Cuenta corriente', 'Mixto'];
           options.forEach(function(m){
             const item = document.createElement('label');
             item.className = 'fp-radio-item';
@@ -681,7 +836,7 @@
         const ck = byId('mixtoChecks');
         if(ck){
           ck.innerHTML = '';
-          ['Efectivo','Cheque','Mercado Pago'].forEach(function(m){
+          ['Efectivo','Cheque','Mercado Pago','Cuenta corriente'].forEach(function(m){
             const lab = document.createElement('label');
             lab.className = 'fp-check-item';
             lab.innerHTML = '<input type="checkbox" name="mixtoPay" value="'+escapeHtml_(m)+'"><span>'+escapeHtml_(m)+'</span>';
@@ -828,9 +983,11 @@
         // Cargamos desde backend para combos (y para que quede consistente con hojas)
         setLoading(true);
         if(force) showStatus('Actualizando listas…', 'warn');
-        runGs('getVentaFormBootstrap', [], function(res){
+        runGs('getVentaFormBootstrap', [{ force: !!force }], function(res){
           setLoading(false);
           BOOT = res.data || BOOT;
+          allowNegativeStock = !!(BOOT && BOOT.allowNegativeStock);
+          rebuildCcSaldoIndex_();
           if(!BOOT.paymentMethods || !BOOT.paymentMethods.length) BOOT.paymentMethods = PM_FROM_TEMPLATE || [];
 
           // Orden básico por nombre para facilitar búsqueda
@@ -868,21 +1025,36 @@
           comprobanteUrl = '';
           setMpUiLoaded_(false);
 
-          ['cliente','vehiculo','producto'].forEach(id => byId(id).addEventListener('change', function(){
+          // Importante: bindear eventos UNA sola vez (evita acumulación al apretar "Actualizar")
+          ['cliente','vehiculo','producto'].forEach(function(id){
+            const el = byId(id);
+            if(!el || el.dataset.bound) return;
+            el.dataset.bound = '1';
+            el.addEventListener('change', function(){
             saveSelections_();
+              if(id === 'cliente') updateCcSaldoUI_();
             recalc();
             syncSelectPlaceholderStyle_();
-          }));
-          byId('cantidad').addEventListener('change', function(){
-            sanitizeKgInput_(byId('cantidad'));
+            });
+          });
+          const qty = byId('cantidad');
+          if(qty && !qty.dataset.bound){
+            qty.dataset.bound = '1';
+            qty.addEventListener('change', function(){
+              sanitizeKgInput_(qty);
             recalc();
           });
-          byId('cantidad').addEventListener('input', function(){
-            sanitizeKgInput_(byId('cantidad'));
+            qty.addEventListener('input', function(){
+              sanitizeKgInput_(qty);
             recalc();
           });
+          }
           syncSelectPlaceholderStyle_();
           recalc();
+          updateCcSaldoUI_();
+          // Mostrar UI recién cuando terminó de cargar
+          const app = byId('appContent');
+          if(app) app.style.display = 'flex';
 
           // Upload comprobante (Mercado Pago)
           const cmpFile = byId('cmpFile');
@@ -934,15 +1106,71 @@
           // Si el backend devuelve success:false, el wrapper muestra toast, pero además
           // garantizamos que el loader se apague.
           setLoading(false);
+          const app = byId('appContent');
+          if(app) app.style.display = 'none';
         });
       }
 
       function getCliente(id){ return (BOOT.clientes || []).find(x => x.ID === id); }
       function getProducto(id){ return (BOOT.productos || []).find(x => x.ID === id); }
 
+      function rebuildCcSaldoIndex_(){
+        CC_SALDO_BY_CLIENTE = {};
+        const arr = (BOOT && Array.isArray(BOOT.saldosCc)) ? BOOT.saldosCc : [];
+        arr.forEach(function(x){
+          const id = String(x && x.ClienteID ? x.ClienteID : '').trim();
+          if(!id) return;
+          const s = Number(x.Saldo || 0);
+          CC_SALDO_BY_CLIENTE[id] = Number.isFinite(s) ? s : 0;
+        });
+      }
+
+      function updateCcSaldoUI_(){
+        const el = byId('ccSaldoInfo');
+        if(!el) return;
+        const cid = String(byId('cliente').value || '').trim();
+        if(!cid){
+          el.textContent = '';
+          el.classList.remove('is-debt','is-credit','is-zero');
+          el.style.display = 'none';
+          return;
+        }
+        const s = Number(CC_SALDO_BY_CLIENTE[cid] ?? 0);
+        const x = Number.isFinite(s) ? s : 0;
+        el.classList.remove('is-debt','is-credit','is-zero');
+        if(x > 0.0001){
+          el.classList.add('is-debt');
+          el.textContent = 'Cuenta corriente (debe): ' + formatCurrency(x);
+        } else if(x < -0.0001){
+          el.classList.add('is-credit');
+          el.textContent = 'Cuenta corriente (a favor): ' + formatCurrency(Math.abs(x));
+        } else {
+          el.classList.add('is-zero');
+          el.textContent = 'Cuenta corriente: ' + formatCurrency(0);
+        }
+        el.style.display = '';
+      }
+
+      function applyCuentaCorrienteDelta_(clienteId, pagos){
+        const cid = String(clienteId || '').trim();
+        if(!cid) return;
+        const arr = Array.isArray(pagos) ? pagos : [];
+        let delta = 0;
+        arr.forEach(function(p){
+          if(!p) return;
+          if(isCuentaCorriente_(p.FormaPago)) delta += money_(p.Monto);
+        });
+        delta = money_(delta);
+        if(delta <= 0) return;
+        const cur = Number(CC_SALDO_BY_CLIENTE[cid] ?? 0);
+        const next = money_((Number.isFinite(cur) ? cur : 0) + delta);
+        CC_SALDO_BY_CLIENTE[cid] = next;
+      }
+
       function priceTierLabel_(){
         if(priceTier === 'especial') return 'Especial';
         if(priceTier === 'mayorista') return 'Mayorista';
+        if(priceTier === 'lista') return 'Precio de lista';
         return 'Minorista';
       }
 
@@ -952,6 +1180,7 @@
         let pu = 0;
         if(tier === 'especial') pu = Number(prod.PrecioEspecial ?? prod.PrecioUnitario ?? 0);
         else if(tier === 'mayorista') pu = Number(prod.PrecioMayorista ?? prod.PrecioUnitario ?? 0);
+        else if(tier === 'lista') pu = Number(prod.PrecioLista ?? prod.PrecioMinorista ?? prod.PrecioUnitario ?? 0);
         else pu = Number(prod.PrecioMinorista ?? prod.PrecioUnitario ?? 0);
         if(!isFinite(pu) || pu < 0) pu = 0;
         return pu;
@@ -964,6 +1193,7 @@
           { v:'minorista', t:'Minorista' },
           { v:'mayorista', t:'Mayorista' },
           { v:'especial', t:'Especial' },
+          { v:'lista', t:'Precio de lista' },
         ];
         box.innerHTML = items.map(it => `
           <label class="fp-radio-item" style="cursor:pointer">
@@ -987,9 +1217,7 @@
           const stock = Number(prod.Stock || 0);
           const pu = getPrecioUnit_(prod);
           byId('stockInfo').textContent = `Stock: ${stock.toFixed(2)} Kg | ${priceTierLabel_()}: ${formatCurrency(pu)}`;
-          const descPct = cli ? Number(cli['Descuento%'] || 0) : 0;
-          const desc = pu * (descPct/100) * cant;
-          const total = (pu * cant) - desc;
+          const total = (pu * cant);
           // Total estimado global del carrito
           const totCart = totalCart_();
           byId('totalEst').textContent = formatCurrency(totCart);
@@ -1059,10 +1287,7 @@
         const total = totalCart_();
         const sum = money_(payload.Pagos.reduce((acc,p)=>acc+money_(p.Monto),0));
         if(money_(total - sum) !== 0) { showStatus('La suma de pagos debe igualar el total', 'bad'); return; }
-        if(payload.Pagos.some(p=>isMercadoPago_(p.FormaPago)) && !payload.ComprobanteURL){
-          showStatus('Cargá el comprobante de Mercado Pago', 'bad');
-          return;
-        }
+        // Mercado Pago: se permite guardar sin comprobante (queda pendiente).
 
         setLoading(true);
         byId('btnGuardar').disabled = true;
@@ -1070,8 +1295,18 @@
         runGs('registrarVenta', [payload], function(res){
           setLoading(false);
           byId('btnGuardar').disabled = false;
-          showStatus('Venta registrada. Total: ' + formatCurrency((res.data && res.data.total) || 0), 'ok');
+          const pend = !!(res && res.data && res.data.comprobantePendiente);
+          showVentaOk_({
+            total: (res.data && res.data.total) || 0,
+            pendiente: pend
+          });
           saveSelections_();
+
+          // Actualiza saldo CC en UI (si parte quedó a cuenta corriente)
+          try{
+            applyCuentaCorrienteDelta_(payload.ClienteID, payload.Pagos);
+            updateCcSaldoUI_();
+          }catch(e){}
 
           // Actualiza stock local de productos del carrito
           (payload.Items || []).forEach(function(it){
@@ -1093,6 +1328,30 @@
           setLoading(false);
           byId('btnGuardar').disabled = false;
         });
+      }
+
+      let __ventaOkTimer = null;
+      function showVentaOk_(x){
+        const b = byId('ventaOkBackdrop');
+        const t = byId('ventaOkTotal');
+        const n = byId('ventaOkNote');
+        const p = byId('ventaOkPend');
+        if(!b || !t) return;
+        const total = x && typeof x.total !== 'undefined' ? Number(x.total) : 0;
+        const pend = !!(x && x.pendiente);
+        t.textContent = 'Total: ' + formatCurrency(Number.isFinite(total) ? total : 0);
+        if(n) n.textContent = pend ? 'Venta registrada. Podés subir el comprobante luego.' : 'Venta registrada correctamente.';
+        if(p) p.style.display = pend ? '' : 'none';
+        b.style.display = 'flex';
+        // autocerrar
+        try{ if(__ventaOkTimer) clearTimeout(__ventaOkTimer); }catch(e){}
+        __ventaOkTimer = setTimeout(function(){ closeVentaOk_(); }, 5000);
+      }
+      function closeVentaOk_(){
+        const b = byId('ventaOkBackdrop');
+        if(b) b.style.display = 'none';
+        try{ if(__ventaOkTimer) clearTimeout(__ventaOkTimer); }catch(e){}
+        __ventaOkTimer = null;
       }
 
       function maybeShowDebug_(){
@@ -1123,7 +1382,7 @@
             h.textContent = 'Debug (mobile)';
             card.appendChild(h);
             card.appendChild(pre);
-            document.querySelector('.fp-mobile').appendChild(card);
+            (document.querySelector('.fp-content') || document.querySelector('.fp-mobile')).appendChild(card);
           }, function(){ setLoading(false); });
         }catch(e){}
       }

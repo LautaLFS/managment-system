@@ -33,12 +33,12 @@
       .v-table-wrap{
         margin-top:12px;
         overflow-y:auto;
-        overflow-x:hidden; /* evita scrollbar horizontal innecesario */
+        overflow-x:auto; /* evita recortes si la tabla necesita más ancho */
         max-height:480px;
         border:1px solid rgba(15,23,42,.08);
         border-radius:14px;
       }
-      table.v-table{ width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; }
+      table.v-table{ width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; min-width:720px; }
       table.v-table th, table.v-table td{
         padding:10px 10px;
         border-bottom:1px solid rgba(15,23,42,.08);
@@ -49,10 +49,23 @@
       table.v-table th{
         position:sticky;
         top:0;
-        background:rgba(15,23,42,.03);
+        /* OJO: el header sticky debe ser opaco o se ve el texto "a través" al scrollear */
+        background:#f8fafc;
+        background-color:#f8fafc !important;
         color:#64748b;
-        z-index:1;
+        z-index:5;
         font-weight:600;
+        background-clip: padding-box;
+        box-shadow: 0 1px 0 rgba(15,23,42,.08);
+      }
+
+      /* Refuerzo (algunos navegadores/Sheets son quisquillosos con sticky + <th>) */
+      table.v-table thead, table.v-table thead tr{
+        background:#f8fafc;
+      }
+      table.v-table thead th{
+        background:#f8fafc !important;
+        background-color:#f8fafc !important;
       }
       table.v-table tr:hover td{ background:rgba(15,23,42,.01); }
       .v-actions{ text-align:right; white-space:nowrap; }
@@ -146,6 +159,14 @@
             <label>Hasta</label>
             <input id="hasta" type="date" />
           </div>
+          <div class="v-field" style="min-width:220px">
+            <label>Cliente</label>
+            <input id="qCliente" type="text" placeholder="Buscar cliente…" />
+          </div>
+          <div class="v-field" style="min-width:220px">
+            <label>Repartidor</label>
+            <input id="qRepartidor" type="text" placeholder="Buscar repartidor…" />
+          </div>
           <div style="flex:1"></div>
           <button class="fp-btn fp-btn-primary" onclick="cargar()">Buscar</button>
           <button class="fp-btn" onclick="limpiar()">Limpiar</button>
@@ -223,6 +244,8 @@
       function limpiar(){
         byId('desde').value = '';
         byId('hasta').value = '';
+        byId('qCliente').value = '';
+        byId('qRepartidor').value = '';
         cargar();
       }
 
@@ -230,7 +253,9 @@
         setLoading_(true);
         const desde = isoToDia_(byId('desde').value);
         const hasta = isoToDia_(byId('hasta').value);
-        const filters = { desde, hasta, limit: 400 };
+        const cliente = String(byId('qCliente').value || '').trim();
+        const repartidor = String(byId('qRepartidor').value || '').trim();
+        const filters = { desde, hasta, cliente, repartidor, limit: 400 };
         runGs('listVentas', [filters], function(res){
           setLoading_(false);
           VENTAS = res.data || [];

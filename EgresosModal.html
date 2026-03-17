@@ -47,10 +47,12 @@
       table.e-table th{
         position:sticky;
         top:0;
-        background:rgba(15,23,42,.03);
+        /* OJO: el header sticky debe ser opaco o se ve el texto "a través" al scrollear */
+        background:#f8fafc;
         color:#64748b;
-        z-index:1;
+        z-index:3;
         font-weight:600;
+        background-clip: padding-box;
       }
       table.e-table tr:hover td{ background:rgba(15,23,42,.01); }
       .e-muted{ color:#64748b; font-size:12px; }

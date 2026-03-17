@@ -466,6 +466,7 @@ function getVentasPorDia() {
       const dia = fpDiaStrFromCellWeb_(t.values[i][0]);
       if (!dia) continue;
       const formaPago = pagos ? t.values[i][5] : t.values[i][8];
+      if (String(formaPago || '').trim().toLowerCase() === 'cuenta corriente') continue; // no es dinero cobrado
       const total = fpToNumber_(pagos ? t.values[i][6] : t.values[i][9], 0);
 
       const k = dia;
@@ -513,6 +514,7 @@ function getVentasPorMes() {
       if (!diaStr) continue;
       const mesKey = (diaCell instanceof Date) ? fpMonthKey_(diaCell) : diaStr.substring(3, 10); // MM/yyyy
       const formaPago = pagos ? t.values[i][5] : t.values[i][8];
+      if (String(formaPago || '').trim().toLowerCase() === 'cuenta corriente') continue; // no es dinero cobrado
       const total = fpToNumber_(pagos ? t.values[i][6] : t.values[i][9], 0);
 
       if (!map.has(mesKey)) map.set(mesKey, { mes: mesKey, efectivo: 0, mercadoPago: 0, cheque: 0, otros: 0, total: 0 });
@@ -828,11 +830,11 @@ function exportDashboardPdf() {
     if (code < 200 || code >= 300) {
       throw new Error('Export PDF falló (HTTP ' + code + '). Asegurate de haber autorizado el script como propietario.');
     }
-    const blob = resp.getBlob().setName('FinanzasPollos_Dashboard_' + Utilities.formatDate(new Date(), fpTz_(), 'yyyyMMdd_HHmmss') + '.pdf');
+    const blob = resp.getBlob().setName('AvicolaBaccaro_Dashboard_' + Utilities.formatDate(new Date(), fpTz_(), 'yyyyMMdd_HHmmss') + '.pdf');
 
     const root = (function(){
-      const it = DriveApp.getFoldersByName('FinanzasPollos');
-      return it.hasNext() ? it.next() : DriveApp.createFolder('FinanzasPollos');
+      const it = DriveApp.getFoldersByName('Avicola Baccaro');
+      return it.hasNext() ? it.next() : DriveApp.createFolder('Avicola Baccaro');
     })();
     const exp = (function(){
       const it = root.getFoldersByName('Exports');

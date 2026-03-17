@@ -27,6 +27,8 @@ const FP_SHEETS = Object.freeze({
   VENTAS: 'Ventas',
   PAGOS: 'Pagos',
   EGRESOS: 'Egresos',
+  COMPRAS: 'Compras',
+  CUENTA_CORRIENTE: 'Cuenta corriente',
   CONFIG: 'Configuración',
   REPORTES: 'Reportes',
   COMPROBANTES: 'Comprobantes',
@@ -40,6 +42,8 @@ const FP_NAMED_RANGES = Object.freeze({
   VENTAS: 'VENTAS',
   PAGOS: 'PAGOS',
   EGRESOS: 'EGRESOS',
+  COMPRAS: 'COMPRAS',
+  CUENTA_CORRIENTE: 'CUENTA_CORRIENTE',
   CONFIG: 'CONFIG',
   // Rangos auxiliares (no obligatorios por la especificación, pero ayudan a mantener consistencia)
   R_VENTAS_DIA_PAGO: 'R_VENTAS_DIA_PAGO',
@@ -50,10 +54,10 @@ const FP_NAMED_RANGES = Object.freeze({
 });
 
 const FP_HEADERS = Object.freeze({
-  // Productos: lista de precios (3 niveles)
-  PRODUCTOS: ['ID', 'Nombre', 'PrecioEspecial', 'PrecioMayorista', 'PrecioMinorista', 'Stock'],
-  // Clientes: se elimina Tipo (Normal|Especial). Se mantiene descuento opcional global (0..100).
-  CLIENTES: ['ID', 'Nombre', 'Descuento%'],
+  // Productos: lista de precios (4 niveles)
+  PRODUCTOS: ['ID', 'Nombre', 'PrecioEspecial', 'PrecioMayorista', 'PrecioMinorista', 'PrecioLista', 'Stock'],
+  // Clientes: solo ID + Nombre (sin tipo ni descuentos).
+  CLIENTES: ['ID', 'Nombre'],
   // Repartidores (antes: Vendedores). Ya no se usa Email.
   VENDEDORES: ['ID', 'Nombre'],
   VEHICULOS: ['ID', 'Placa', 'Modelo', 'VendedorID'],
@@ -64,6 +68,14 @@ const FP_HEADERS = Object.freeze({
   // FormaPago y Monto son los campos clave para agregaciones.
   PAGOS: ['Día (dd/MM/yyyy)', 'Hora (HH:mm:ss)', 'VentaID', 'ClienteID', 'VehículoID', 'FormaPago', 'Monto', 'ComprobanteURL'],
   EGRESOS: ['Fecha', 'Categoría', 'Descripción', 'Monto'],
+  // Compras de mercadería (1 fila = 1 ingreso de stock de un producto)
+  // - Impacta stock en PRODUCTOS
+  // - Genera egreso automático con categoría "Compra mercadería"
+  COMPRAS: ['CompraID', 'FechaHora', 'Día (dd/MM/yyyy)', 'ProductoID', 'Producto', 'Kg', 'CostoKg', 'Total', 'Proveedor', 'Descripción', 'EgresoRow'],
+  // Movimientos de cuenta corriente:
+  // - Monto > 0 => deuda (VENTA)
+  // - Monto < 0 => pago (COBRO)
+  CUENTA_CORRIENTE: ['Día (dd/MM/yyyy)', 'Hora (HH:mm:ss)', 'ClienteID', 'Tipo', 'RefID', 'Descripción', 'Monto', 'MovimientoID'],
   CONFIG: ['Clave', 'Valor'],
   COMPROBANTES: ['FechaHora', 'Día (dd/MM/yyyy)', 'Hora (HH:mm:ss)', 'VehículoID', 'ClienteID', 'ProductoID', 'FormaPago', 'Total', 'ComprobanteURL', 'Email'],
 });
@@ -77,18 +89,22 @@ const FP_TABLE_SIZES = Object.freeze({
   VENTAS_ROWS: 20000,
   PAGOS_ROWS: 20000,
   EGRESOS_ROWS: 10000,
+  COMPRAS_ROWS: 20000,
+  CUENTA_CORRIENTE_ROWS: 20000,
   CONFIG_ROWS: 200,
 });
 
 const FP_DEFAULT_CONFIG = Object.freeze({
   ADMIN_EMAIL: '',
   WEBAPP_URL: '',
-  PAYMENT_METHODS: JSON.stringify(['Efectivo', 'Mercado Pago', 'Cheque']),
+  PAYMENT_METHODS: JSON.stringify(['Efectivo', 'Mercado Pago', 'Cheque', 'Cuenta corriente']),
   MOBILE_ALLOWED_EMAILS: '',
+  // Permite vender aunque el stock quede negativo. Útil cuando se carga la mercadería al final del día.
+  ALLOW_NEGATIVE_STOCK: '1',
 });
 
 // Lista de precios soportada (valor canónico para frontend/backend)
-const FP_PRICE_TIERS = Object.freeze(['minorista', 'mayorista', 'especial']);
+const FP_PRICE_TIERS = Object.freeze(['minorista', 'mayorista', 'especial', 'lista']);
 
 function fpNormalizePriceTier_(raw) {
   const s = String(raw ?? '').trim().toLowerCase();
@@ -96,8 +112,11 @@ function fpNormalizePriceTier_(raw) {
   if (s === 'minorista') return 'minorista';
   if (s === 'mayorista') return 'mayorista';
   if (s === 'especial') return 'especial';
+  if (s === 'lista') return 'lista';
   // tolerancias
   if (s === 'normal') return 'minorista';
+  const s2 = s.replace(/\s+/g, '');
+  if (s2 === 'preciodelista' || s2 === 'precio_lista' || s2 === 'preciolista') return 'lista';
   return 'minorista';
 }
 
@@ -157,6 +176,11 @@ function fpToNumber_(v, fallback) {
   return Number.isFinite(n) ? n : (fallback ?? 0);
 }
 
+function fpRound2_(n) {
+  const x = Number(n);
+  return Number.isFinite(x) ? (Math.round(x * 100) / 100) : 0;
+}
+
 function fpTrim_(v) {
   return String(v ?? '').trim();
 }
@@ -211,6 +235,18 @@ function getConfig(key) {
     // getConfig debe ser segura incluso si config aún no existe.
     return '';
   }
+}
+
+function fpGetBoolConfig_(key, defaultValue) {
+  const raw = getConfig(key);
+  if (raw === '' || raw === null || typeof raw === 'undefined') return !!defaultValue;
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'number') return raw !== 0;
+  const s = String(raw).trim().toLowerCase();
+  if (!s) return !!defaultValue;
+  if (['1', 'true', 't', 'yes', 'y', 'si', 'sí', 'on'].includes(s)) return true;
+  if (['0', 'false', 'f', 'no', 'n', 'off'].includes(s)) return false;
+  return !!defaultValue;
 }
 
 /**
@@ -333,9 +369,15 @@ function onOpen() {
     .addSeparator()
     .addItem('Registrar Venta', 'openVentaForm')
     .addItem('Registrar Egreso', 'openEgresoForm')
+    .addItem('Registrar Compra (mercadería)', 'openCompraForm')
     .addItem('Ver ventas', 'openVentasModal')
     .addItem('Ver egresos', 'openEgresosModal')
+    .addItem('Ver compras', 'openComprasModal')
     .addItem('Link de ventas', 'openMobileLinkModal')
+    .addSeparator()
+    .addItem('Comprobantes MP', 'openComprobantesMpModal')
+    .addSeparator()
+    .addItem('Cuenta corriente', 'openCuentaCorrienteModal')
     .addSeparator()
     .addItem('Productos', 'openProductosModal')
     .addItem('Clientes', 'openClientesModal')
@@ -380,6 +422,8 @@ function fpInit() {
     const shVentas = fpEnsureSheet_(ss, FP_SHEETS.VENTAS, FP_HEADERS.VENTAS);
     const shPagos = fpEnsureSheet_(ss, FP_SHEETS.PAGOS, FP_HEADERS.PAGOS);
     const shEgresos = fpEnsureSheet_(ss, FP_SHEETS.EGRESOS, FP_HEADERS.EGRESOS);
+    const shCompras = fpEnsureSheet_(ss, FP_SHEETS.COMPRAS, FP_HEADERS.COMPRAS);
+    const shCc = fpEnsureSheet_(ss, FP_SHEETS.CUENTA_CORRIENTE, FP_HEADERS.CUENTA_CORRIENTE);
     const shConfig = fpEnsureSheet_(ss, FP_SHEETS.CONFIG, FP_HEADERS.CONFIG);
     // Hoja auxiliar para comprobantes (no requiere named range)
     fpEnsureSheet_(ss, FP_SHEETS.COMPROBANTES, FP_HEADERS.COMPROBANTES);
@@ -395,6 +439,8 @@ function fpInit() {
     fpSetNamedRange_(ss, FP_NAMED_RANGES.VENTAS, shVentas, FP_TABLE_SIZES.VENTAS_ROWS, FP_HEADERS.VENTAS.length);
     fpSetNamedRange_(ss, FP_NAMED_RANGES.PAGOS, shPagos, FP_TABLE_SIZES.PAGOS_ROWS, FP_HEADERS.PAGOS.length);
     fpSetNamedRange_(ss, FP_NAMED_RANGES.EGRESOS, shEgresos, FP_TABLE_SIZES.EGRESOS_ROWS, FP_HEADERS.EGRESOS.length);
+    fpSetNamedRange_(ss, FP_NAMED_RANGES.COMPRAS, shCompras, FP_TABLE_SIZES.COMPRAS_ROWS, FP_HEADERS.COMPRAS.length);
+    fpSetNamedRange_(ss, FP_NAMED_RANGES.CUENTA_CORRIENTE, shCc, FP_TABLE_SIZES.CUENTA_CORRIENTE_ROWS, FP_HEADERS.CUENTA_CORRIENTE.length);
     fpSetNamedRange_(ss, FP_NAMED_RANGES.CONFIG, shConfig, FP_TABLE_SIZES.CONFIG_ROWS, FP_HEADERS.CONFIG.length);
 
     // 3) Defaults de Config
@@ -407,6 +453,8 @@ function fpInit() {
 
     // 5) Validaciones mínimas (FormaPago)
     fpValidatePaymentMethods_();
+    // Asegura que exista el método "Cuenta corriente" (sin pisar config del usuario)
+    try { fpEnsurePaymentMethod_('Cuenta corriente'); } catch (e) {}
 
     // 5.1) Normalización: si existen filas creadas manualmente sin ID, generamos IDs automáticamente
     fpEnsureMasterIds_();
@@ -417,6 +465,8 @@ function fpInit() {
     fpEnsureNamedRangeCapacity_(FP_NAMED_RANGES.CLIENTES, FP_HEADERS.CLIENTES.length, FP_TABLE_SIZES.CLIENTES_ROWS);
     fpEnsureNamedRangeCapacity_(FP_NAMED_RANGES.VENDEDORES, FP_HEADERS.VENDEDORES.length, FP_TABLE_SIZES.VENDEDORES_ROWS);
     fpEnsureNamedRangeCapacity_(FP_NAMED_RANGES.VEHICULOS, FP_HEADERS.VEHICULOS.length, FP_TABLE_SIZES.VEHICULOS_ROWS);
+    fpEnsureNamedRangeCapacity_(FP_NAMED_RANGES.COMPRAS, FP_HEADERS.COMPRAS.length, FP_TABLE_SIZES.COMPRAS_ROWS);
+    fpEnsureNamedRangeCapacity_(FP_NAMED_RANGES.CUENTA_CORRIENTE, FP_HEADERS.CUENTA_CORRIENTE.length, FP_TABLE_SIZES.CUENTA_CORRIENTE_ROWS);
 
     // 6) Reportes internos
     refreshReportes();
@@ -429,6 +479,10 @@ function fpInit() {
   } catch (e) {
     return fpFail_(e.message);
   }
+}
+
+function openCuentaCorrienteModal() {
+  fpShowModalFromFile_('CuentaCorrienteModal', 'Cuenta corriente', 920, 640);
 }
 
 /**
@@ -453,6 +507,7 @@ function fpColorTabs_() {
   setIfExists_(FP_SHEETS.PAGOS, '#FEF9C3');         // amarillo
   setIfExists_(FP_SHEETS.COMPROBANTES, '#FCE7F3');  // rosa
   setIfExists_(FP_SHEETS.EGRESOS, '#FFE4E6');       // rojo suave
+  setIfExists_(FP_SHEETS.COMPRAS, '#FFE8CC');       // naranja suave
   setIfExists_(FP_SHEETS.CONFIG, '#F1F5F9');        // gris
   setIfExists_(FP_SHEETS.REPORTES, '#E0E7FF');      // índigo
 }
@@ -540,6 +595,8 @@ function fpEnsureMasterIds_() {
   ensure(FP_NAMED_RANGES.VENDEDORES, 'VEN', 1);
   // Vehículos: requiredColIdx=1 (Placa)
   ensure(FP_NAMED_RANGES.VEHICULOS, 'VEH', 1);
+  // Compras: requiredColIdx=3 (ProductoID)
+  try { ensure(FP_NAMED_RANGES.COMPRAS, 'COM', 3); } catch (e) {}
 
   if (fixes.length) SpreadsheetApp.flush();
   return fixes;
@@ -628,7 +685,7 @@ function fpMigrateProductosToPriceList_(shProductos) {
     if (!isOld) return;
 
     const lastRow = shProductos.getLastRow();
-    // Reescribir encabezados A:F (nuevo schema)
+    // Reescribir encabezados A:G (nuevo schema)
     shProductos.getRange(1, 1, 1, FP_HEADERS.PRODUCTOS.length).setValues([FP_HEADERS.PRODUCTOS]);
     shProductos.setFrozenRows(1);
     if (lastRow < 2) return;
@@ -640,8 +697,8 @@ function fpMigrateProductosToPriceList_(shProductos) {
       const nombre = r[1];
       const precio = fpToNumber_(r[2], 0);
       const stock = fpToNumber_(r[3], 0);
-      // Para no romper comportamiento existente: copiamos el precio viejo a las 3 listas.
-      return [id, nombre, precio, precio, precio, stock];
+      // Para no romper comportamiento existente: copiamos el precio viejo a las 4 listas.
+      return [id, nombre, precio, precio, precio, precio, stock];
     });
     shProductos.getRange(2, 1, newData.length, FP_HEADERS.PRODUCTOS.length).setValues(newData);
   } catch (e) {
@@ -649,31 +706,66 @@ function fpMigrateProductosToPriceList_(shProductos) {
   }
 }
 
-function fpMigrateClientesToNoTipo_(shClientes) {
+// Migración suave: si PRODUCTOS tiene 3 listas pero no "PrecioLista", la agregamos antes de Stock.
+function fpMigrateProductosAddPrecioLista_(shProductos) {
   try {
-    if (!shClientes) return;
-    const hdr = shClientes.getRange(1, 1, 1, Math.max(1, shClientes.getLastColumn())).getValues()[0].map(fpTrim_);
-    const isOld = hdr.includes('Tipo (Normal|Especial)') || hdr.includes('Tipo');
-    const hasNew = hdr.includes('Descuento%') && hdr.length === FP_HEADERS.CLIENTES.length;
-    if (!isOld || hasNew) return;
+    if (!shProductos) return;
+    const hdr = shProductos.getRange(1, 1, 1, Math.max(1, shProductos.getLastColumn())).getValues()[0].map(fpTrim_);
+    if (hdr.includes('PrecioLista')) return;
+    const has3 = hdr.includes('PrecioMinorista') && hdr.includes('PrecioMayorista') && hdr.includes('PrecioEspecial');
+    if (!has3) return;
+    const idxStock0 = hdr.findIndex(h => h === 'Stock'); // 0-based
+    if (idxStock0 < 0) return;
 
-    const lastRow = shClientes.getLastRow();
-    // Reescribir encabezados A:C (nuevo schema)
-    shClientes.getRange(1, 1, 1, FP_HEADERS.CLIENTES.length).setValues([FP_HEADERS.CLIENTES]);
-    shClientes.setFrozenRows(1);
+    // Insertar columna antes de Stock
+    shProductos.insertColumnBefore(idxStock0 + 1); // insertColumnBefore: 1-based
+    shProductos.getRange(1, idxStock0 + 1).setValue('PrecioLista');
+
+    const lastRow = shProductos.getLastRow();
     if (lastRow < 2) return;
 
-    // Leer A:D (viejo schema: [ID, Nombre, Tipo, Descuento%])
-    const oldData = shClientes.getRange(2, 1, lastRow - 1, 4).getValues();
-    const newData = oldData.map(r => {
-      const id = fpTrim_(r[0]);
-      const nombre = r[1];
-      const tipo = String(r[2] ?? '').trim().toLowerCase();
-      const descRaw = fpToNumber_(r[3], 0);
-      const desc = (tipo === 'especial') ? descRaw : 0;
-      return [id, nombre, desc];
-    });
-    shClientes.getRange(2, 1, newData.length, FP_HEADERS.CLIENTES.length).setValues(newData);
+    // Copiar valores desde PrecioMinorista
+    const hdr2 = shProductos.getRange(1, 1, 1, Math.max(1, shProductos.getLastColumn())).getValues()[0].map(fpTrim_);
+    const cPmi = hdr2.findIndex(h => h === 'PrecioMinorista') + 1;
+    const cPl = hdr2.findIndex(h => h === 'PrecioLista') + 1;
+    if (cPmi <= 0 || cPl <= 0) return;
+    const vals = shProductos.getRange(2, cPmi, lastRow - 1, 1).getValues();
+    shProductos.getRange(2, cPl, lastRow - 1, 1).setValues(vals);
+  } catch (e) {
+    // No bloquea fpInit
+  }
+}
+
+function fpMigrateClientesToNoTipo_(shClientes) {
+  // Legacy name kept to avoid breaking references; now migrates CLIENTES to [ID, Nombre] only.
+  try {
+    if (!shClientes) return;
+
+    // Eliminar columnas legacy si existen
+    try { fpRemoveColumnByHeader_(shClientes, 'Descuento%', 20); } catch (e) {}
+    try { fpRemoveColumnByHeader_(shClientes, 'Tipo (Normal|Especial)', 20); } catch (e) {}
+    try { fpRemoveColumnByHeader_(shClientes, 'Tipo', 20); } catch (e) {}
+
+    const hdr = shClientes.getRange(1, 1, 1, Math.max(1, shClientes.getLastColumn())).getValues()[0].map(fpTrim_);
+    const isAlready = (hdr[0] === 'ID' && hdr[1] === 'Nombre' && FP_HEADERS.CLIENTES.length === 2);
+    if (!isAlready) {
+      const lastRow = shClientes.getLastRow();
+      const lastCol = Math.max(2, shClientes.getLastColumn());
+      const oldData = (lastRow >= 2) ? shClientes.getRange(2, 1, lastRow - 1, lastCol).getValues() : [];
+
+      // Reescribir encabezados A:B (schema nuevo)
+      shClientes.getRange(1, 1, 1, FP_HEADERS.CLIENTES.length).setValues([FP_HEADERS.CLIENTES]);
+      shClientes.setFrozenRows(1);
+
+      if (oldData.length) {
+        const newData = oldData.map(r => [fpTrim_(r[0]), r[1]]);
+        shClientes.getRange(2, 1, newData.length, FP_HEADERS.CLIENTES.length).setValues(newData);
+      }
+    } else {
+      // Asegurar encabezados canónicos igual
+      shClientes.getRange(1, 1, 1, FP_HEADERS.CLIENTES.length).setValues([FP_HEADERS.CLIENTES]);
+      shClientes.setFrozenRows(1);
+    }
   } catch (e) {
     // No bloquea fpInit
   }
@@ -683,6 +775,7 @@ function fpEnsureProductosSchema_(ss, shProductos) {
   try {
     fpRemoveProductosImagenCol_(shProductos);
     fpMigrateProductosToPriceList_(shProductos);
+    fpMigrateProductosAddPrecioLista_(shProductos);
     // Asegurar named range con el ancho nuevo
     try { fpSetNamedRange_(ss, FP_NAMED_RANGES.PRODUCTOS, shProductos, FP_TABLE_SIZES.PRODUCTOS_ROWS, FP_HEADERS.PRODUCTOS.length); } catch (e) {}
   } catch (e) {}
@@ -786,6 +879,7 @@ function fpEnsureDefaultConfig_() {
 
   // Migración suave: sumar nuevos métodos por defecto sin borrar los existentes
   fpEnsurePaymentMethod_('Cheque');
+  fpEnsurePaymentMethod_('Cuenta corriente');
 }
 
 function fpValidatePaymentMethods_() {
@@ -934,12 +1028,20 @@ function openEgresoForm() {
   fpShowModalFromFile_('EgresoForm', 'Avícola Baccaro', 520, 560);
 }
 
+function openCompraForm() {
+  fpShowModalFromFile_('CompraForm', 'Avícola Baccaro', 560, 640);
+}
+
 function openVentasModal() {
   fpShowModalFromFile_('VentasModal', 'Avícola Baccaro', 980, 720);
 }
 
 function openEgresosModal() {
   fpShowModalFromFile_('EgresosModal', 'Avícola Baccaro', 980, 720);
+}
+
+function openComprasModal() {
+  fpShowModalFromFile_('ComprasModal', 'Avícola Baccaro', 1020, 720);
 }
 
 function openProductosModal() {
@@ -970,8 +1072,12 @@ function openReportesModal() {
   fpShowModalFromFile_('ReportesModal', 'Avícola Baccaro', 1080, 900);
 }
 
+function openComprobantesMpModal() {
+  fpShowModalFromFile_('ComprobantesMpModal', 'Avícola Baccaro', 980, 720);
+}
+
 function openMobileLinkModal() {
-  fpShowModalFromFile_('MobileLink', 'Avícola Baccaro', 760, 210);
+  fpShowModalFromFile_('MobileLink', 'Avícola Baccaro', 760, 320);
 }
 
 /** =========================
@@ -1026,15 +1132,17 @@ function listProductos() {
       const pe = fpToNumber_(fpGetByHeader_(t, row, 'PrecioEspecial', 2));
       const pma = fpToNumber_(fpGetByHeader_(t, row, 'PrecioMayorista', 3));
       const pmi = fpToNumber_(fpGetByHeader_(t, row, 'PrecioMinorista', 4));
+      const pl = fpToNumber_(fpGetByHeader_(t, row, 'PrecioLista', 5), pmi);
       rows.push({
         ID: id,
         Nombre: row[1],
         PrecioEspecial: pe,
         PrecioMayorista: pma,
         PrecioMinorista: pmi,
+        PrecioLista: pl,
         // Compat: mantener PrecioUnitario como alias del minorista (por si algún frontend viejo lo usa)
         PrecioUnitario: pmi,
-        Stock: fpToNumber_(fpGetByHeader_(t, row, 'Stock', 5)),
+        Stock: fpToNumber_(fpGetByHeader_(t, row, 'Stock', (t.headers || []).length ? (t.headers.length - 1) : 6)),
       });
     }
     return fpOk_('OK', rows);
@@ -1053,6 +1161,7 @@ function addProducto(data) {
     const pe = fpToNumber_(d.PrecioEspecial ?? precioUnit ?? 0);
     const pma = fpToNumber_(d.PrecioMayorista ?? precioUnit ?? pe ?? 0);
     const pmi = fpToNumber_(d.PrecioMinorista ?? precioUnit ?? pma ?? 0);
+    const pl = fpToNumber_(d.PrecioLista ?? precioUnit ?? pmi ?? 0);
     const stock = fpToNumber_(d.Stock);
 
     try { fpEnsureProductosSchema_(fpSs_(), fpSs_().getSheetByName(FP_SHEETS.PRODUCTOS)); } catch (e) {}
@@ -1061,7 +1170,7 @@ function addProducto(data) {
     if (emptyIdx < 0) return fpFail_('PRODUCTOS sin espacio. Aumentá FP_TABLE_SIZES.PRODUCTOS_ROWS y re-ejecutá fpInit().');
 
     const id = fpGenId_('PROD');
-    fpWriteRowAt_(t.range, emptyIdx, [id, nombre, pe, pma, pmi, stock]);
+    fpWriteRowAt_(t.range, emptyIdx, [id, nombre, pe, pma, pmi, pl, stock]);
     refreshReportes();
     return fpOk_('Producto creado', { ID: id });
   } catch (e) {
@@ -1084,15 +1193,17 @@ function updateProducto(id, data) {
     const curPe = fpToNumber_(fpGetByHeader_(t, current, 'PrecioEspecial', 2));
     const curPma = fpToNumber_(fpGetByHeader_(t, current, 'PrecioMayorista', 3));
     const curPmi = fpToNumber_(fpGetByHeader_(t, current, 'PrecioMinorista', 4));
-    const curStock = fpToNumber_(fpGetByHeader_(t, current, 'Stock', 5));
+    const curPl = fpToNumber_(fpGetByHeader_(t, current, 'PrecioLista', 5), curPmi);
+    const curStock = fpToNumber_(fpGetByHeader_(t, current, 'Stock', (t.headers || []).length ? (t.headers.length - 1) : 6));
 
     const pe = fpToNumber_(d.PrecioEspecial ?? (precioUnit !== null ? precioUnit : curPe));
     const pma = fpToNumber_(d.PrecioMayorista ?? (precioUnit !== null ? precioUnit : curPma));
     const pmi = fpToNumber_(d.PrecioMinorista ?? (precioUnit !== null ? precioUnit : curPmi));
+    const pl = fpToNumber_(d.PrecioLista ?? (precioUnit !== null ? precioUnit : curPl));
     const stock = fpToNumber_(d.Stock ?? curStock);
 
     if (!nombre) return fpFail_('Nombre es obligatorio.');
-    fpWriteRowAt_(t.range, rowIdx, [fpTrim_(id), nombre, pe, pma, pmi, stock]);
+    fpWriteRowAt_(t.range, rowIdx, [fpTrim_(id), nombre, pe, pma, pmi, pl, stock]);
     refreshReportes();
     return fpOk_('Producto actualizado');
   } catch (e) {
@@ -1108,7 +1219,7 @@ function deleteProducto(id) {
     if (rowIdx < 0) return fpFail_('Producto no encontrado.');
 
     // Limpiamos fila (no borramos la fila física para no romper rangos)
-    fpWriteRowAt_(t.range, rowIdx, ['', '', '', '', '', '']);
+    fpWriteRowAt_(t.range, rowIdx, ['', '', '', '', '', '', '']);
     refreshReportes();
     return fpOk_('Producto eliminado');
   } catch (e) {
@@ -1132,7 +1243,6 @@ function listClientes() {
       rows.push({
         ID: id,
         Nombre: row[1],
-        'Descuento%': fpToNumber_(fpGetByHeader_(t, row, 'Descuento%', 2)),
       });
     }
     return fpOk_('OK', rows);
@@ -1147,16 +1257,13 @@ function addCliente(data) {
     const nombre = fpTrim_(d.Nombre);
     if (!nombre) return fpFail_('Nombre es obligatorio.');
 
-    const desc = fpToNumber_(d['Descuento%'] ?? d.Descuento ?? d.DescuentoPorcentaje ?? d.DescuentoPct, 0);
-    if (desc < 0 || desc > 100) return fpFail_('Descuento% debe estar entre 0 y 100.');
-
     try { fpEnsureClientesSchema_(fpSs_(), fpSs_().getSheetByName(FP_SHEETS.CLIENTES)); } catch (e) {}
     const t = fpGetTable_(FP_NAMED_RANGES.CLIENTES);
     const emptyIdx = fpFirstEmptyRowIndex_(t.values, 0);
     if (emptyIdx < 0) return fpFail_('CLIENTES sin espacio. Aumentá FP_TABLE_SIZES.CLIENTES_ROWS y re-ejecutá fpInit().');
 
     const id = fpGenId_('CLI');
-    fpWriteRowAt_(t.range, emptyIdx, [id, nombre, desc]);
+    fpWriteRowAt_(t.range, emptyIdx, [id, nombre]);
     refreshReportes();
     return fpOk_('Cliente creado', { ID: id });
   } catch (e) {
@@ -1174,13 +1281,10 @@ function updateCliente(id, data) {
 
     const current = t.values[rowIdx];
     const nombre = fpTrim_(d.Nombre ?? current[1]);
-    const curDesc = fpToNumber_(fpGetByHeader_(t, current, 'Descuento%', 2), 0);
-    const desc = fpToNumber_(d['Descuento%'] ?? d.Descuento ?? curDesc, 0);
 
     if (!nombre) return fpFail_('Nombre es obligatorio.');
-    if (desc < 0 || desc > 100) return fpFail_('Descuento% debe estar entre 0 y 100.');
 
-    fpWriteRowAt_(t.range, rowIdx, [fpTrim_(id), nombre, desc]);
+    fpWriteRowAt_(t.range, rowIdx, [fpTrim_(id), nombre]);
     refreshReportes();
     return fpOk_('Cliente actualizado');
   } catch (e) {
@@ -1195,7 +1299,7 @@ function deleteCliente(id) {
     const rowIdx = fpFindRowIndexById_(t.values, id, 0);
     if (rowIdx < 0) return fpFail_('Cliente no encontrado.');
 
-    fpWriteRowAt_(t.range, rowIdx, ['', '', '']);
+    fpWriteRowAt_(t.range, rowIdx, ['', '']);
     refreshReportes();
     return fpOk_('Cliente eliminado');
   } catch (e) {
@@ -1471,8 +1575,21 @@ function deleteVehiculo(id) {
  *  Ventas
  *  ========================= */
 
-function getVentaFormBootstrap() {
+function getVentaFormBootstrap(opts) {
   try {
+    const force = !!(opts && (opts.force === true || String(opts.force) === '1'));
+    const cache = CacheService.getScriptCache();
+    const cacheKey = 'fp_bootstrap_venta_v2_' + (PropertiesService.getScriptProperties().getProperty('FP_SPREADSHEET_ID') || 'active');
+    if (!force) {
+  try {
+        const cached = cache.get(cacheKey);
+        if (cached) {
+          const data = JSON.parse(cached);
+          return fpOk_('OK', data);
+        }
+      } catch (e) {}
+    }
+
     // Asegurar schemas (idempotente) antes de leer combos (para que móvil/modal reciban campos nuevos)
     try {
       const ss = fpSs_();
@@ -1515,12 +1632,26 @@ function getVentaFormBootstrap() {
     if (c2.success === false) return fpFail_('Clientes: ' + (c2.message || 'Error'));
     if (v2.success === false) return fpFail_('Vehículos: ' + (v2.message || 'Error'));
 
-    return fpOk_('OK', {
+    // Saldos cuenta corriente (para mostrar en UI de venta al elegir cliente)
+    let saldosCc = [];
+    try {
+      const s = listSaldosCuentaCorriente();
+      if (s && s.success && Array.isArray(s.data)) saldosCc = s.data;
+    } catch (e) {}
+
+    const dataOut = {
       paymentMethods: fpGetPaymentMethods_(),
       productos: p2.data || [],
       clientes: c2.data || [],
       vehiculos: v2.data || [],
-    });
+      allowNegativeStock: fpGetBoolConfig_('ALLOW_NEGATIVE_STOCK', true),
+      saldosCc: saldosCc,
+    };
+
+    // Cache corto para mejorar tiempos (bypass con force:true desde UI "Actualizar")
+    try { cache.put(cacheKey, JSON.stringify(dataOut), 60); } catch (e) {}
+
+    return fpOk_('OK', dataOut);
   } catch (e) {
     return fpFail_(e.message);
   }
@@ -1560,8 +1691,9 @@ function registrarVenta(data) {
 
     const isV2 = !!(rawItems && rawItems.length) || !!(rawPagos && rawPagos.length);
 
-    // Migración suave: asegura nuevos métodos (ej: Cheque) aunque el usuario no haya re-ejecutado fpInit.
+    // Migración suave: asegura métodos aunque el usuario no haya re-ejecutado fpInit.
     try { fpEnsurePaymentMethod_('Cheque'); } catch (e) {}
+    try { fpEnsurePaymentMethod_('Cuenta corriente'); } catch (e) {}
 
     const methods = fpGetPaymentMethods_();
 
@@ -1626,6 +1758,7 @@ function registrarVenta(data) {
     let sumaPagos = 0;
     let hasMp = false;
     let comprobanteMp = '';
+    let hasCuentaCorriente = false;
     for (const p of pagos) {
       if (!p.FormaPago) return fpFail_('Pagos: FormaPago es obligatorio.');
       if (!methods.includes(p.FormaPago)) return fpFail_(`Pagos: FormaPago inválida (${p.FormaPago}). Debe estar en PAYMENT_METHODS: ${methods.join(', ')}`);
@@ -1640,8 +1773,14 @@ function registrarVenta(data) {
         hasMp = true;
         comprobanteMp = comprobanteMp || p.ComprobanteURL || topComprobante;
       }
+
+      if (String(p.FormaPago).trim().toLowerCase() === 'cuenta corriente') {
+        hasCuentaCorriente = true;
+      }
     }
-    if (hasMp && !comprobanteMp) return fpFail_('Cargá el comprobante de Mercado Pago.');
+    // Mercado Pago: permitimos guardar sin comprobante, pero queda marcado como pendiente.
+    // (El comprobante se puede subir luego.)
+    // Cuenta corriente: ahora permitimos mezclar (pago parcial + resto a cuenta).
 
     // Tablas (asegura columnas nuevas / rangos nuevos aunque no hayan re-ejecutado fpInit)
     let prodTable, cliTable, ventasTable, pagosTable;
@@ -1667,17 +1806,16 @@ function registrarVenta(data) {
       ensureTables_();
     }
 
-    // Buscar cliente y descuento (ya sin Tipo Normal/Especial)
+    // Buscar cliente (sin descuentos)
     const cliRowIdx = fpFindRowIndexById_(cliTable.values, clienteId, 0);
     if (cliRowIdx < 0) return fpFail_('Cliente no existe.');
-    const cliRow = cliTable.values[cliRowIdx];
-    const descPct = fpToNumber_(fpGetByHeader_(cliTable, cliRow, 'Descuento%', 2), 0);
-    if (descPct < 0 || descPct > 100) return fpFail_('Descuento% inválido en el cliente.');
+    void cliRowIdx;
 
     // Preparar ítems: validar stock/price, calcular totales
     const updatesStock = []; // { prodRowIdx, newRow }
     const itemRows = [];     // filas para VENTAS
     let totalVenta = 0;
+    const allowNegativeStock = fpGetBoolConfig_('ALLOW_NEGATIVE_STOCK', true);
 
     const dia = fpNowDay_();
     const hora = fpNowTime_();
@@ -1688,25 +1826,30 @@ function registrarVenta(data) {
 
     const getPrecioUnit_ = (row) => {
       const tier = fpNormalizePriceTier_(priceTier);
-      const headerByTier = (tier === 'especial')
-        ? 'PrecioEspecial'
-        : (tier === 'mayorista' ? 'PrecioMayorista' : 'PrecioMinorista');
+      const headerByTier =
+        (tier === 'especial') ? 'PrecioEspecial'
+        : (tier === 'mayorista') ? 'PrecioMayorista'
+        : (tier === 'lista') ? 'PrecioLista'
+        : 'PrecioMinorista';
       let pu = fpToNumber_(fpGetByHeader_(prodTable, row, headerByTier, null), NaN);
-      // Fallbacks: minorista -> precio unitario legacy
+      // Fallbacks: si no hay precio lista, caemos a minorista; y finalmente legacy
+      if (tier === 'lista' && (!Number.isFinite(pu) || pu <= 0)) {
+        pu = fpToNumber_(fpGetByHeader_(prodTable, row, 'PrecioMinorista', 4), NaN);
+      }
       if (!Number.isFinite(pu) || pu <= 0) pu = fpToNumber_(fpGetByHeader_(prodTable, row, 'PrecioMinorista', 4), NaN);
       if (!Number.isFinite(pu) || pu <= 0) pu = fpToNumber_(fpGetByHeader_(prodTable, row, 'PrecioUnitario', 2), 0);
       return fpToNumber_(pu, 0);
     };
 
-    const getStock_ = (row) => fpToNumber_(fpGetByHeader_(prodTable, row, 'Stock', 5), 0);
+    const getStock_ = (row) => fpToNumber_(fpGetByHeader_(prodTable, row, 'Stock', (prodTable.headers || []).length ? (prodTable.headers.length - 1) : 6), 0);
     const stockIdx_ = (() => {
       const idx = fpHeaderIndex_(prodTable.headers || [], 'Stock');
-      return idx >= 0 ? idx : 5;
+      return idx >= 0 ? idx : ((prodTable.headers || []).length ? (prodTable.headers.length - 1) : 6);
     })();
 
     for (const it of items) {
       const pid = it.ProductoID;
-      const qty = fpToNumber_(it.Cantidad);
+      const qty = fpRound2_(fpToNumber_(it.Cantidad));
       if (!prodCache.has(pid)) {
         const idx = fpFindRowIndexById_(prodTable.values, pid, 0);
         if (idx < 0) return fpFail_(`Producto no existe: ${pid}`);
@@ -1714,18 +1857,17 @@ function registrarVenta(data) {
         prodCache.set(pid, {
           rowIdx: idx,
           row,
-          stock: getStock_(row),
+          stock: fpRound2_(getStock_(row)),
           precioUnit: getPrecioUnit_(row),
         });
       }
       const p = prodCache.get(pid);
-      if (qty > p.stock) return fpFail_(`Stock insuficiente para ${pid}. Stock actual: ${p.stock}`);
+      if (!allowNegativeStock && qty > p.stock) return fpFail_(`Stock insuficiente para ${pid}. Stock actual: ${fpRound2_(p.stock)}`);
 
       // Reservar stock en memoria (por si el mismo producto aparece dos veces)
-      p.stock -= qty;
+      p.stock = fpRound2_(p.stock - qty);
 
-      const descuentoAplicado = money_(p.precioUnit * (descPct / 100) * qty);
-      const totalItem = money_((p.precioUnit * qty) - descuentoAplicado);
+      const totalItem = money_(p.precioUnit * qty);
       totalVenta = money_(totalVenta + totalItem);
 
       itemRows.push({
@@ -1734,9 +1876,8 @@ function registrarVenta(data) {
         vehiculoId,
         clienteId,
         productoId: pid,
-        cantidad: qty,
+        cantidad: fpRound2_(qty),
         precioUnit: p.precioUnit,
-        descuentoAplicado,
         totalItem,
       });
     }
@@ -1758,6 +1899,8 @@ function registrarVenta(data) {
     }
 
     const formaPagoVenta = (pagos.length === 1) ? fpTrim_(pagos[0].FormaPago) : 'Mixto';
+    const isCuentaCorriente_ = (fp) => String(fp || '').trim().toLowerCase() === 'cuenta corriente';
+    const montoCuentaCorriente = money_(pagos.reduce((acc, p) => acc + (isCuentaCorriente_(p.FormaPago) ? money_(p.Monto) : 0), 0));
 
     // Reservar filas libres (VENTAS: N items, PAGOS: M pagos)
     const ventaIdxs = collectEmptyRows_(ventasTable.values, 0, itemRows.length);
@@ -1785,12 +1928,27 @@ function registrarVenta(data) {
     }
 
     // Escribir pagos en PAGOS
+    const mpPending = !!(hasMp && !comprobanteMp);
     for (let i = 0; i < pagos.length; i++) {
       const p = pagos[i];
       const isMp = isMercadoPago_(p.FormaPago);
-      const cmp = isMp ? (p.ComprobanteURL || topComprobante || comprobanteMp || '') : '';
+      const realCmp = (p.ComprobanteURL || topComprobante || comprobanteMp || '');
+      const cmp = isMp ? (realCmp || 'PENDIENTE') : '';
       const row = [dia, hora, ventaId, clienteId, vehiculoId, p.FormaPago, money_(p.Monto), cmp];
       fpWriteRowAt_(pagosTable.range, pagoIdxs[i], row);
+    }
+
+    // Cuenta corriente: si corresponde, registrar movimiento (deuda) SOLO por el monto a cuenta
+    if (montoCuentaCorriente > 0) {
+      const ccTable = fpGetTable_(FP_NAMED_RANGES.CUENTA_CORRIENTE);
+      if (ccTable.range.getNumColumns() !== FP_HEADERS.CUENTA_CORRIENTE.length) throw new Error('CUENTA_CORRIENTE schema desactualizado');
+      // Buscamos fila libre por MovimientoID (última columna) para no pisar filas parciales
+      const ccIdxs = collectEmptyRows_(ccTable.values, FP_HEADERS.CUENTA_CORRIENTE.length - 1, 1);
+      if (ccIdxs.length < 1) return fpFail_('CUENTA_CORRIENTE sin espacio. Aumentá FP_TABLE_SIZES.CUENTA_CORRIENTE_ROWS y re-ejecutá fpInit().');
+      const movId = fpGenId_('CC');
+      const desc = 'Venta a cuenta corriente';
+      const ccRow = [dia, hora, clienteId, 'VENTA', ventaId, desc, money_(montoCuentaCorriente), movId];
+      fpWriteRowAt_(ccTable.range, ccIdxs[0], ccRow);
     }
 
     // Actualizar stocks (con el stock ya “reservado” en cache)
@@ -1805,7 +1963,7 @@ function registrarVenta(data) {
     }
     updatesStock.forEach(u => fpWriteRowAt_(prodTable.range, u.idx, u.newRow));
 
-    // Log comprobante (si hay MP)
+    // Log comprobante (si hay MP y hay URL real)
     if (hasMp && comprobanteMp) {
       fpUpsertComprobanteByUrl_(comprobanteMp, {
         dia,
@@ -1819,7 +1977,7 @@ function registrarVenta(data) {
     }
 
     refreshReportes();
-    return fpOk_('Venta registrada', { total: totalVenta, ventaId: ventaId, comprobanteUrl: comprobanteMp || '' });
+    return fpOk_('Venta registrada', { total: totalVenta, ventaId: ventaId, comprobanteUrl: comprobanteMp || '', comprobantePendiente: mpPending });
   } catch (e) {
     return fpFail_(e.message);
   }
@@ -1834,6 +1992,8 @@ function listVentas(filters) {
   try {
     const f = filters || {};
     const limit = Math.max(1, Math.min(2000, fpToNumber_(f.limit, 250)));
+    const qCliente = fpTrim_(f.cliente ?? f.Cliente ?? '').toLowerCase();
+    const qRepartidor = fpTrim_(f.repartidor ?? f.Repartidor ?? f.vendedor ?? f.Vendedor ?? '').toLowerCase();
 
     const diaKey_ = (diaStr) => {
       const s = fpTrim_(diaStr);
@@ -1911,6 +2071,19 @@ function listVentas(filters) {
       const cliente = clienteNameById.get(g.ClienteID) || g.ClienteID || '';
       const venId = vehToVendedorId.get(g.VehiculoID) || '';
       const vendedor = vendedorNameById.get(venId) || venId || '';
+
+      // Filtros opcionales (contains, case-insensitive)
+      if (qCliente) {
+        const cName = String(cliente || '').toLowerCase();
+        const cId = String(g.ClienteID || '').toLowerCase();
+        if (!cName.includes(qCliente) && !cId.includes(qCliente)) continue;
+      }
+      if (qRepartidor) {
+        const rName = String(vendedor || '').toLowerCase();
+        const rId = String(venId || '').toLowerCase();
+        if (!rName.includes(qRepartidor) && !rId.includes(qRepartidor)) continue;
+      }
+
       out.push({
         VentaID: g.VentaID,
         Fecha: g.Dia,
@@ -1934,6 +2107,276 @@ function listVentas(filters) {
     });
 
     return fpOk_('OK', out.slice(0, limit));
+  } catch (e) {
+    return fpFail_(e.message);
+  }
+}
+
+/** =========================
+ *  Cuenta corriente (Clientes)
+ *  ========================= */
+
+function fpNormCcTipo_(s) {
+  return String(s || '').trim().toUpperCase();
+}
+
+function fpToCcMoney_(n) {
+  const x = Number(n || 0);
+  return Number.isFinite(x) ? Math.round(x * 100) / 100 : 0;
+}
+
+function listSaldosCuentaCorriente() {
+  try {
+    const cliT = fpGetTable_(FP_NAMED_RANGES.CLIENTES).values;
+    const ccT = fpGetTable_(FP_NAMED_RANGES.CUENTA_CORRIENTE).values;
+
+    const clienteNameById = new Map();
+    for (let i = 1; i < cliT.length; i++) {
+      const id = fpTrim_(cliT[i][0]);
+      if (!id) continue;
+      clienteNameById.set(id, fpTrim_(cliT[i][1]) || id);
+    }
+
+    const saldoByCliente = new Map();
+    const movsByCliente = new Map();
+    const lastByCliente = new Map(); // ClienteID -> { diaKey:number, dia:string, hora:string }
+
+    const keyDia_ = (s) => {
+      const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(s || '').trim());
+      if (!m) return 0;
+      return Number(m[3] + m[2] + m[1]); // yyyymmdd
+    };
+
+    for (let i = 1; i < ccT.length; i++) {
+      const movId = fpTrim_(ccT[i][7]);
+      if (!movId) continue;
+      const clienteId = fpTrim_(ccT[i][2]);
+      if (!clienteId) continue;
+      const dia = fpDiaStrFromCell_(ccT[i][0]); // puede venir vacío si quedó corrupto; igual contamos
+      const hora = fpTrim_(ccT[i][1]);
+      const monto = fpToCcMoney_(ccT[i][6]);
+      saldoByCliente.set(clienteId, fpToCcMoney_((saldoByCliente.get(clienteId) || 0) + monto));
+      movsByCliente.set(clienteId, (movsByCliente.get(clienteId) || 0) + 1);
+
+      // Último movimiento (best effort)
+      const dk = keyDia_(dia);
+      const prev = lastByCliente.get(clienteId);
+      const should = !prev || (dk > prev.diaKey) || (dk === prev.diaKey && String(hora || '') > String(prev.hora || ''));
+      if (should) lastByCliente.set(clienteId, { diaKey: dk, dia: dia || '', hora: hora || '' });
+    }
+
+    const out = [];
+    saldoByCliente.forEach((saldo, clienteId) => {
+      const last = lastByCliente.get(clienteId) || { diaKey: 0, dia: '', hora: '' };
+      out.push({
+        ClienteID: clienteId,
+        Cliente: clienteNameById.get(clienteId) || clienteId,
+        Saldo: fpToCcMoney_(saldo),
+        Movimientos: Number(movsByCliente.get(clienteId) || 0),
+        UltimoDia: last.dia,
+        UltimaHora: last.hora,
+      });
+    });
+    out.sort((a, b) =>
+      (b.Saldo - a.Saldo) ||
+      (keyDia_(b.UltimoDia) - keyDia_(a.UltimoDia)) ||
+      String(b.UltimaHora || '').localeCompare(String(a.UltimaHora || '')) ||
+      String(a.Cliente).localeCompare(String(b.Cliente))
+    );
+    return fpOk_('OK', out);
+  } catch (e) {
+    return fpFail_(e.message);
+  }
+}
+
+function getMovimientosCuentaCorriente(clienteId) {
+  try {
+    const cid = fpTrim_(clienteId);
+    if (!cid) return fpFail_('ClienteID es obligatorio.');
+    const ccT = fpGetTable_(FP_NAMED_RANGES.CUENTA_CORRIENTE).values;
+    const out = [];
+    for (let i = 1; i < ccT.length; i++) {
+      const movId = fpTrim_(ccT[i][7]);
+      if (!movId) continue;
+      const c = fpTrim_(ccT[i][2]);
+      if (c !== cid) continue;
+      const dia = fpDiaStrFromCell_(ccT[i][0]); // dd/MM/yyyy (puede venir vacío si la fila está corrupta)
+      const tipo = fpNormCcTipo_(ccT[i][3]);
+      // No mostramos IDs al usuario final, incluso si quedaron en datos históricos.
+      const descripcionRaw = fpTrim_(ccT[i][5]);
+      const descripcion = (tipo === 'VENTA')
+        ? 'Venta a cuenta corriente'
+        : (descripcionRaw || 'Cobro');
+      out.push({
+        Dia: dia,
+        Hora: fpTrim_(ccT[i][1]),
+        Tipo: tipo,
+        RefID: fpTrim_(ccT[i][4]),
+        Descripcion: descripcion,
+        Monto: fpToCcMoney_(ccT[i][6]),
+        MovimientoID: fpTrim_(ccT[i][7]),
+      });
+    }
+    // Orden por fecha (dd/MM/yyyy) + hora (HH:mm:ss)
+    const keyDia_ = (s) => {
+      const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(s || '').trim());
+      if (!m) return 0;
+      return Number(m[3] + m[2] + m[1]);
+    };
+    out.sort((a, b) => {
+      const da = keyDia_(a.Dia), db = keyDia_(b.Dia);
+      if (da !== db) return da - db;
+      return String(a.Hora || '').localeCompare(String(b.Hora || ''));
+    });
+
+    // Saldo acumulado
+    let saldo = 0;
+    out.forEach(m => {
+      saldo = fpToCcMoney_(saldo + fpToCcMoney_(m.Monto));
+      m.Saldo = saldo;
+    });
+
+    // UX: mostrar lo más nuevo primero (sin perder el saldo correcto de cada movimiento)
+    out.reverse();
+    return fpOk_('OK', out);
+  } catch (e) {
+    return fpFail_(e.message);
+  }
+}
+
+function registrarCobroCuentaCorriente(data) {
+  try {
+    const d = data || {};
+    const clienteId = fpTrim_(d.ClienteID ?? d.clienteId);
+    const monto = fpToCcMoney_(d.Monto ?? d.monto);
+    const formaPago = fpTrim_(d.FormaPago ?? d.formaPago ?? 'Efectivo');
+    const comprobanteUrlIn = fpTrim_(d.ComprobanteURL ?? d.comprobanteUrl ?? '');
+    const rawPagos = Array.isArray(d.Pagos) ? d.Pagos : (Array.isArray(d.pagos) ? d.pagos : null);
+    if (!clienteId) return fpFail_('ClienteID es obligatorio.');
+    if (!monto || monto <= 0) return fpFail_('Monto debe ser mayor a 0.');
+    if (!formaPago) return fpFail_('FormaPago es obligatorio.');
+    if (String(formaPago).trim().toLowerCase() === 'cuenta corriente') return fpFail_('El cobro debe ser con un método real (no "Cuenta corriente").');
+
+    // Validar cliente existe
+    const cliT = fpGetTable_(FP_NAMED_RANGES.CLIENTES).values;
+    const cliRowIdx = fpFindRowIndexById_(cliT, clienteId, 0);
+    if (cliRowIdx < 0) return fpFail_('Cliente no existe.');
+
+    const ccTable = fpGetTable_(FP_NAMED_RANGES.CUENTA_CORRIENTE);
+    if (ccTable.range.getNumColumns() !== FP_HEADERS.CUENTA_CORRIENTE.length) throw new Error('CUENTA_CORRIENTE schema desactualizado');
+
+    // Validar forma de pago contra config (y asegurar métodos comunes)
+    try { fpEnsurePaymentMethod_('Efectivo'); } catch (e) {}
+    try { fpEnsurePaymentMethod_('Mercado Pago'); } catch (e) {}
+    try { fpEnsurePaymentMethod_('Cheque'); } catch (e) {}
+    const methods = fpGetPaymentMethods_();
+    // "Mixto" es un modo de UI: los métodos reales vienen en Pagos[]
+    if (String(formaPago).trim().toLowerCase() !== 'mixto' && !methods.includes(formaPago)) {
+      return fpFail_(`FormaPago inválida. Debe estar en PAYMENT_METHODS: ${methods.join(', ')}`);
+    }
+    const isMixto = String(formaPago).trim().toLowerCase() === 'mixto';
+    if (isMixto && (!rawPagos || !rawPagos.length)) {
+      return fpFail_('Para pagos Mixto, se requiere Pagos[].');
+    }
+    if (!isMixto && rawPagos && rawPagos.length > 1) {
+      return fpFail_('Si enviás Pagos[] con más de un método, FormaPago debe ser "Mixto".');
+    }
+
+    const collectEmptyRows_ = (values, idColIdx, count) => {
+      const out = [];
+      for (let i = 1; i < values.length; i++) {
+        if (!fpTrim_(values[i][idColIdx])) out.push(i);
+        if (out.length >= count) break;
+      }
+      return out;
+    };
+    // Buscamos fila libre por MovimientoID (última columna), para no pisar filas con "Fecha" vacía
+    const idxs = collectEmptyRows_(ccTable.values, FP_HEADERS.CUENTA_CORRIENTE.length - 1, 1);
+    if (idxs.length < 1) return fpFail_('CUENTA_CORRIENTE sin espacio. Aumentá FP_TABLE_SIZES.CUENTA_CORRIENTE_ROWS y re-ejecutá fpInit().');
+
+    const dia = fpNowDay_();
+    const hora = fpNowTime_();
+    const refId = fpGenId_('COB');
+    const movId = fpGenId_('CC');
+    const row = [dia, hora, clienteId, 'COBRO', refId, 'Cobro', fpToCcMoney_(-Math.abs(monto)), movId];
+    fpWriteRowAt_(ccTable.range, idxs[0], row);
+
+    // Además, registramos el ingreso cobrado en PAGOS para que impacte en reportes/balance.
+    // Nota: no está asociado a una venta puntual; VentaID = RefID del cobro.
+    const pagosTable = fpGetTable_(FP_NAMED_RANGES.PAGOS);
+    if (pagosTable.range.getNumColumns() !== FP_HEADERS.PAGOS.length) throw new Error('PAGOS schema desactualizado');
+    const isMp_ = (v) => {
+      const s = String(v || '').toLowerCase().replace(/\s+/g, '');
+      return s === 'mercadopago' || s === 'mercado_pago' || s === 'mp';
+    };
+    const money_ = (n) => {
+      const x = Number(n || 0);
+      return Number.isFinite(x) ? Math.round(x * 100) / 100 : 0;
+    };
+
+    // Normaliza pagos: si viene Pagos[], lo usamos; si no, armamos uno solo desde FormaPago/ComprobanteURL
+    let pagos = [];
+    if (rawPagos && rawPagos.length) {
+      pagos = rawPagos.map(p => ({
+        FormaPago: fpTrim_(p.FormaPago ?? p.formaPago),
+        Monto: fpToCcMoney_(p.Monto ?? p.monto),
+        ComprobanteURL: fpTrim_(p.ComprobanteURL ?? p.comprobanteUrl ?? ''),
+      })).filter(p => p.FormaPago);
+    } else {
+      pagos = [{
+        FormaPago: formaPago,
+        Monto: fpToCcMoney_(Math.abs(monto)),
+        ComprobanteURL: comprobanteUrlIn || '',
+      }];
+    }
+
+    // Validaciones pagos
+    if (!pagos.length) return fpFail_('Pagos: se requiere al menos un método.');
+    if (isMixto && pagos.length < 2) return fpFail_('Pagos: en Mixto se requieren al menos 2 métodos.');
+    let suma = 0;
+    const seen = new Set();
+    for (const p of pagos) {
+      if (!p.FormaPago) return fpFail_('Pagos: FormaPago es obligatorio.');
+      if (String(p.FormaPago).trim().toLowerCase() === 'cuenta corriente') return fpFail_('Pagos: "Cuenta corriente" no es válido para cobros.');
+      if (!methods.includes(p.FormaPago)) return fpFail_(`Pagos: FormaPago inválida (${p.FormaPago}). Debe estar en PAYMENT_METHODS: ${methods.join(', ')}`);
+      if (!p.Monto || p.Monto <= 0) return fpFail_('Pagos: Monto debe ser mayor a 0.');
+      const key = String(p.FormaPago).trim().toLowerCase();
+      if (seen.has(key)) return fpFail_('Pagos: no se puede repetir el mismo método de pago.');
+      seen.add(key);
+      suma = money_(suma + p.Monto);
+    }
+    const EPS = 0.01;
+    if (Math.abs(money_(suma) - money_(Math.abs(monto))) > EPS) {
+      return fpFail_('La suma de pagos debe ser igual al monto del cobro.');
+    }
+
+    const pagoIdxs = collectEmptyRows_(pagosTable.values, 0, pagos.length);
+    if (pagoIdxs.length < pagos.length) return fpFail_('PAGOS sin espacio. Aumentá FP_TABLE_SIZES.PAGOS_ROWS y re-ejecutá fpInit().');
+
+    for (let i = 0; i < pagos.length; i++) {
+      const p = pagos[i];
+      const cmp = isMp_(p.FormaPago) ? (p.ComprobanteURL || 'PENDIENTE') : '';
+      const pagoRow = [dia, hora, refId, clienteId, '', p.FormaPago, fpToCcMoney_(p.Monto), cmp];
+      fpWriteRowAt_(pagosTable.range, pagoIdxs[i], pagoRow);
+
+      // Log comprobante si hay URL real (Mercado Pago)
+      if (isMp_(p.FormaPago) && p.ComprobanteURL) {
+        try {
+          fpUpsertComprobanteByUrl_(p.ComprobanteURL, {
+        dia,
+        hora,
+            vehiculoId: '',
+        clienteId,
+            productoId: 'Cobro',
+            formaPago: 'Mercado Pago',
+            total: fpToCcMoney_(p.Monto),
+          });
+        } catch (e) {}
+      }
+    }
+
+    refreshReportes();
+    return fpOk_('Cobro registrado', { RefID: refId, MovimientoID: movId });
   } catch (e) {
     return fpFail_(e.message);
   }
@@ -2199,46 +2642,386 @@ function getEgresoBootstrap() {
 }
 
 /** =========================
- *  Imágenes (Drive)
+ *  Compras de mercadería
  *  ========================= */
 
-/**
- * uploadImagen(blob, nombre):
- * - crea carpeta FinanzasPollos/Productos si no existe
- * - sube el archivo
- * - retorna URL del archivo (Drive)
- *
- * Nota importante sobre HTML Service:
- * - Para subir archivos desde un modal, lo más confiable es enviar un <form> completo
- *   y en el servidor leer form.myFile como blob.
- * - Por eso se incluye uploadImagenForm(form, nombre) como wrapper.
- */
-function uploadImagen(blob, nombre) {
+function getCompraBootstrap() {
   try {
-    if (!blob) return fpFail_('No se recibió archivo.');
-    const fileName = fpTrim_(nombre) || ('producto_' + new Date().getTime());
-
-    const root = fpEnsureDriveFolder_('FinanzasPollos');
-    const prodFolder = fpEnsureDriveFolder_('Productos', root);
-
-    const file = prodFolder.createFile(blob).setName(fileName);
-    // Hacemos accesible por link (recomendado para mostrar imágenes en Sheets/HTML)
+    // Productos para combo
+    const productos = [];
     try {
-      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    } catch (e) {
-      // Si el dominio restringe sharing, igual devolvemos la URL de Drive.
+      const t = fpGetTable_(FP_NAMED_RANGES.PRODUCTOS);
+      for (let i = 1; i < t.values.length; i++) {
+        const id = fpTrim_(t.values[i][0]);
+        if (!id) continue;
+        const row = t.values[i];
+        const precioLista = fpToNumber_(fpGetByHeader_(t, row, 'PrecioLista', 5), 0);
+        const precioMinorista = fpToNumber_(fpGetByHeader_(t, row, 'PrecioMinorista', 4), 0);
+        const precioUnitarioLegacy = fpToNumber_(fpGetByHeader_(t, row, 'PrecioUnitario', 2), 0);
+        productos.push({
+          ID: id,
+          Nombre: fpTrim_(row[1]),
+          Stock: fpToNumber_(fpGetByHeader_(t, row, 'Stock', (t.headers || []).length ? (t.headers.length - 1) : 6), 0),
+          // Para compras: usamos el precio de lista como costo/kg (fuente backend).
+          // Fallback suave si la planilla aún no tiene PrecioLista cargado.
+          PrecioLista: (precioLista > 0) ? precioLista : ((precioMinorista > 0) ? precioMinorista : precioUnitarioLegacy),
+        });
+      }
+    } catch (e) {}
+    productos.sort((a, b) => String(a.Nombre || a.ID).localeCompare(String(b.Nombre || b.ID)));
+    return fpOk_('OK', { productos });
+  } catch (e) {
+    return fpOk_('OK', { productos: [] });
+  }
+}
+
+function registrarCompra(data) {
+  try {
+    const d = data || {};
+    const fecha = new Date();
+    const dia = Utilities.formatDate(fecha, fpTz_(), 'dd/MM/yyyy');
+
+    const proveedor = fpTitleCase_(fpTrim_(d.Proveedor ?? d.proveedor));
+    const descripcion = fpTrim_(d.Descripción ?? d.Descripcion ?? d.descripcion);
+
+    // Normaliza payload -> items[]
+    const rawItems = Array.isArray(d.Items) ? d.Items : (Array.isArray(d.items) ? d.items : null);
+    let items = [];
+    if (rawItems && rawItems.length) {
+      items = rawItems.map(x => ({
+        ProductoID: fpTrim_(x && (x.ProductoID ?? x.ProductoId ?? x.productoId)),
+        Kg: fpRound2_(fpToNumber_(x && (x.Kg ?? x.kg ?? x.Cantidad ?? x.cantidad))),
+      })).filter(it => !!it.ProductoID);
+    } else {
+      // Legacy (1 solo ítem)
+      const productoId = fpTrim_(d.ProductoID ?? d.ProductoId ?? d.productoId);
+      const kg = fpRound2_(fpToNumber_(d.Kg ?? d.kg ?? d.Cantidad));
+      if (productoId) items = [{ ProductoID: productoId, Kg: kg }];
     }
-    const url = DriveApp.getFileById(file.getId()).getUrl();
-    return fpOk_('Imagen subida', { url: url, fileId: file.getId() });
+
+    if (!items.length) return fpFail_('Items es obligatorio (al menos 1 producto).');
+    for (const it of items) {
+      if (!it.ProductoID) return fpFail_('Producto es obligatorio.');
+      if (!it.Kg || it.Kg <= 0) return fpFail_('Kg debe ser mayor a 0.');
+    }
+
+    // Lookup productos + stock actual (una sola lectura)
+    const pt = fpGetTable_(FP_NAMED_RANGES.PRODUCTOS);
+    const stockIdx = fpHeaderIndex_(pt.headers || [], 'Stock');
+    const stockColIdx = (stockIdx >= 0) ? stockIdx : ((pt.headers || []).length ? (pt.headers.length - 1) : 6);
+
+    const prodIndexById = new Map(); // ProductoID -> rowIdx (en pt.values)
+    for (let i = 1; i < (pt.values || []).length; i++) {
+      const id = fpTrim_((pt.values[i] || [])[0]);
+      if (id) prodIndexById.set(id, i);
+    }
+
+    // Agrupar incrementos de stock por producto
+    const kgAddByProd = new Map(); // ProductoID -> kgAdd
+    for (const it of items) {
+      const pid = fpTrim_(it.ProductoID);
+      kgAddByProd.set(pid, fpRound2_((kgAddByProd.get(pid) || 0) + fpRound2_(it.Kg)));
+    }
+
+    // Tablas destino
+    const compras = fpGetTable_(FP_NAMED_RANGES.COMPRAS);
+    const eg = fpGetTable_(FP_NAMED_RANGES.EGRESOS);
+
+    // Buscar un bloque contiguo de filas libres en COMPRAS (tamaño = items.length)
+    const findEmptyBlock_ = (values, colIdx, need) => {
+      const v = values || [];
+      if (need <= 0) return -1;
+      for (let i = 1; i + need - 1 < v.length; i++) {
+        let ok = true;
+        for (let k = 0; k < need; k++) {
+          if (fpTrim_((v[i + k] || [])[colIdx])) { ok = false; break; }
+        }
+        if (ok) return i;
+      }
+      return -1;
+    };
+
+    const compraStartIdx = findEmptyBlock_(compras.values, 0, items.length); // CompraID
+    if (compraStartIdx < 0) return fpFail_('COMPRAS sin espacio. Aumentá FP_TABLE_SIZES.COMPRAS_ROWS y re-ejecutá fpInit().');
+    const egEmptyIdx = fpFirstEmptyRowIndex_(eg.values, 0); // Fecha
+    if (egEmptyIdx < 0) return fpFail_('EGRESOS sin espacio. Aumentá FP_TABLE_SIZES.EGRESOS_ROWS y re-ejecutá fpInit().');
+
+    const compraId = fpGenId_('COM');
+
+    // 1) Validar que existan todos los productos antes de tocar stock (atomicidad)
+    for (const pid of kgAddByProd.keys()) {
+      const rowIdx = prodIndexById.get(pid);
+      if (rowIdx == null || rowIdx < 1) return fpFail_('Producto no encontrado: ' + pid);
+    }
+
+    const costoKgFromProdRow_ = (row) => {
+      // Regla: costo/kg = PrecioLista del producto (si falta, fallback suave).
+      const lista = fpToNumber_(fpGetByHeader_(pt, row, 'PrecioLista', 5), 0);
+      if (lista > 0) return fpRound2_(lista);
+      const minor = fpToNumber_(fpGetByHeader_(pt, row, 'PrecioMinorista', 4), 0);
+      if (minor > 0) return fpRound2_(minor);
+      const legacy = fpToNumber_(fpGetByHeader_(pt, row, 'PrecioUnitario', 2), 0);
+      return fpRound2_(legacy);
+    };
+
+    // Calculamos filas de compra (ya con CostoKg derivado del backend)
+    const itemRows = items.map(it => {
+      const pid = fpTrim_(it.ProductoID);
+      const rowIdx = prodIndexById.get(pid);
+      const row = pt.values[rowIdx] || [];
+      const costoKg = costoKgFromProdRow_(row);
+      if (!costoKg || costoKg <= 0) {
+        throw new Error('El producto no tiene Precio de lista (PrecioLista) cargado: ' + pid);
+      }
+      const kg = fpRound2_(it.Kg);
+      const total = fpRound2_(kg * fpRound2_(costoKg));
+      return { ProductoID: pid, Kg: kg, CostoKg: fpRound2_(costoKg), Total: total };
+    });
+    const totalCompra = fpRound2_(itemRows.reduce((a, x) => a + fpRound2_(x.Total), 0));
+
+    // 2) Actualizar stock (por producto; rollback si algo falla después)
+    const prevProdRows = new Map(); // ProductoID -> prevRow (array)
+    for (const [pid, kgAdd] of kgAddByProd.entries()) {
+      const rowIdx = prodIndexById.get(pid);
+      const row = pt.values[rowIdx];
+      const prev = row.slice();
+      prevProdRows.set(pid, prev);
+      const curStock = fpRound2_(fpToNumber_(fpGetByHeader_(pt, row, 'Stock', (pt.headers || []).length ? (pt.headers.length - 1) : 6), 0));
+      const newStock = fpRound2_(curStock + fpRound2_(kgAdd));
+      const next = row.slice();
+      next[stockColIdx] = newStock;
+      fpWriteRowAt_(pt.range, rowIdx, next);
+    }
+
+    let egSheetRow = 0;
+    let wroteEgreso = false;
+    const wroteCompraIdxs = [];
+    try {
+      // 3) Crear egreso automático
+      const cat = fpTitleCase_('Compra mercadería');
+      const nameOf_ = (pid) => {
+        const idx = prodIndexById.get(pid);
+        if (idx == null || idx < 1) return pid;
+        const r = pt.values[idx] || [];
+        return fpTrim_(r[1]) || pid;
+      };
+      const preview = itemRows.slice(0, 6).map(it => `${nameOf_(it.ProductoID)} — ${fpRound2_(it.Kg)} Kg x ${fpRound2_(it.CostoKg)}`).join(' | ');
+      let egDesc = `Compra mercadería (CompraID: ${compraId}): ${preview}`;
+      if (itemRows.length > 6) egDesc += ` | +${itemRows.length - 6} más`;
+      if (proveedor) egDesc += ` | Proveedor: ${proveedor}`;
+      if (descripcion) egDesc += ` | ${descripcion}`;
+      fpWriteRowAt_(eg.range, egEmptyIdx, [fecha, cat, egDesc, totalCompra]);
+      wroteEgreso = true;
+      egSheetRow = eg.range.getRow() + egEmptyIdx; // headerRow + rowIndexInValues
+
+      // 4) Registrar compra (1 fila por ítem, CompraID común)
+      for (let i = 0; i < itemRows.length; i++) {
+        const it = itemRows[i];
+        const productoNombre = nameOf_(it.ProductoID);
+        fpWriteRowAt_(compras.range, compraStartIdx + i, [
+          compraId,
+          fecha,
+          dia,
+          it.ProductoID,
+          productoNombre,
+          fpRound2_(it.Kg),
+          fpRound2_(it.CostoKg),
+          fpRound2_(it.Total),
+          proveedor,
+          descripcion,
+          egSheetRow || '',
+        ]);
+        wroteCompraIdxs.push(compraStartIdx + i);
+      }
+    } catch (e2) {
+      // rollback stock (por producto)
+      for (const [pid, prev] of prevProdRows.entries()) {
+        try {
+          const rowIdx = prodIndexById.get(pid);
+          if (rowIdx != null && rowIdx >= 1) fpWriteRowAt_(pt.range, rowIdx, prev);
+        } catch (e3) {}
+      }
+      // best effort rollback de egreso/compra (limpiar filas)
+      try {
+        if (wroteEgreso) {
+          const r = eg.range.getRow() + egEmptyIdx;
+          eg.range.getSheet().getRange(r, eg.range.getColumn(), 1, eg.range.getNumColumns()).clearContent();
+        }
+      } catch (e4) {}
+      try {
+        if (wroteCompraIdxs.length) {
+          for (const idx of wroteCompraIdxs) {
+            const r = compras.range.getRow() + idx;
+            compras.range.getSheet().getRange(r, compras.range.getColumn(), 1, compras.range.getNumColumns()).clearContent();
+          }
+        }
+      } catch (e5) {}
+      throw e2;
+    }
+
+    refreshReportes();
+    return fpOk_('Compra registrada', { CompraID: compraId, EgresoRow: egSheetRow, Total: totalCompra });
   } catch (e) {
     return fpFail_(e.message);
   }
 }
 
-function uploadImagenForm(formObject, nombre) {
+/**
+ * listCompras(filters):
+ * - filters opcional: { desde:'dd/MM/yyyy', hasta:'dd/MM/yyyy', producto:string, proveedor:string, limit:number }
+ * - Agrupa por CompraID (1 fila por compra) para mostrar en el modal.
+ */
+function listCompras(filters) {
   try {
-    if (!formObject || !formObject.myFile) return fpFail_('Formulario inválido o sin archivo.');
-    return uploadImagen(formObject.myFile, nombre);
+    const f = filters || {};
+    const limit = Math.max(1, Math.min(5000, fpToNumber_(f.limit, 400)));
+    const qProd = fpTrim_(f.producto).toLowerCase();
+    const qProv = fpTrim_(f.proveedor).toLowerCase();
+
+    const diaKey_ = (diaStr) => {
+      const s = fpTrim_(diaStr);
+      const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
+      if (!m) return 0;
+      return Number(m[3] + m[2] + m[1]); // yyyymmdd
+    };
+    const desdeKey = f.desde ? diaKey_(f.desde) : 0;
+    const hastaKey = f.hasta ? diaKey_(f.hasta) : 0;
+
+    const t = fpGetTable_(FP_NAMED_RANGES.COMPRAS);
+    const values = t.values || [];
+    const baseRow = t.range.getRow();
+    const baseCol = t.range.getColumn();
+    const maxRow = baseRow + t.range.getNumRows() - 1;
+
+    const idx = (name, fallback) => {
+      const i = fpHeaderIndex_(t.headers || [], name);
+      return i >= 0 ? i : fallback;
+    };
+    const iCompraId = idx('CompraID', 0);
+    const iFechaHora = idx('FechaHora', 1);
+    const iDia = idx('Día (dd/MM/yyyy)', 2);
+    const iProdId = idx('ProductoID', 3);
+    const iProd = idx('Producto', 4);
+    const iKg = idx('Kg', 5);
+    const iCosto = idx('CostoKg', 6);
+    const iTotal = idx('Total', 7);
+    const iProv = idx('Proveedor', 8);
+    const iDesc = idx('Descripción', 9);
+    const iEgresoRow = idx('EgresoRow', 10);
+
+    const groups = new Map(); // CompraID -> agg
+    for (let i = 1; i < values.length; i++) {
+      const row = values[i] || [];
+      const compraId = fpTrim_(row[iCompraId]);
+      if (!compraId) continue;
+
+      // Importante: la columna "Día" puede ser string o Date (Sheets suele auto-convertir).
+      // Usamos el normalizador robusto para ambos.
+      const dia = fpDiaStrFromCell_(row[iDia]) || fpDiaStrFromCell_(row[iFechaHora]);
+      const dk = diaKey_(dia);
+      if (!dk) continue;
+      if (desdeKey && dk < desdeKey) continue;
+      if (hastaKey && dk > hastaKey) continue;
+
+      const prodId = fpTrim_(row[iProdId]);
+      const prod = fpTrim_(row[iProd]);
+      const prov = fpTrim_(row[iProv]);
+      const desc = fpTrim_(row[iDesc]);
+
+      if (qProv) {
+        if (!prov.toLowerCase().includes(qProv)) continue;
+      }
+
+      const rowTotal = Math.round(fpToNumber_(row[iTotal], 0) * 100) / 100;
+      const hay = (prodId + ' ' + prod).toLowerCase();
+      const matchProd = !qProd || hay.includes(qProd);
+
+      let g = groups.get(compraId);
+      if (!g) {
+        g = {
+          CompraID: compraId,
+          Dia: dia,
+          DiaKey: dk,
+          Total: 0,
+          Proveedor: prov,
+          Descripcion: desc,
+          MatchProd: false,
+        };
+        groups.set(compraId, g);
+      }
+      g.Total = Math.round((g.Total + rowTotal) * 100) / 100;
+      if (!g.Proveedor && prov) g.Proveedor = prov;
+      if (!g.Descripcion && desc) g.Descripcion = desc;
+      g.MatchProd = g.MatchProd || !!matchProd;
+    }
+
+    const out = [];
+    for (const g of groups.values()) {
+      if (qProd && !g.MatchProd) continue;
+      out.push({
+        CompraID: g.CompraID,
+        Dia: g.Dia,
+        Total: Math.round(fpToNumber_(g.Total, 0) * 100) / 100,
+        Proveedor: g.Proveedor || '',
+        Descripcion: g.Descripcion || '',
+      });
+    }
+
+    out.sort((a, b) => {
+      const ak = diaKey_(a.Dia);
+      const bk = diaKey_(b.Dia);
+      if (bk !== ak) return bk - ak;
+      return String(b.CompraID || '').localeCompare(String(a.CompraID || ''));
+    });
+
+    return fpOk_('OK', out.slice(0, limit));
+  } catch (e) {
+    return fpFail_(e.message);
+  }
+}
+
+/**
+ * getCompraItems(compraId):
+ * Retorna los productos asociados a una compra (agrupados por producto + costo) para mostrar en el modal.
+ */
+function getCompraItems(compraId) {
+  try {
+    const id = fpTrim_(compraId);
+    if (!id) return fpFail_('CompraID es obligatorio.');
+
+    const t = fpGetTable_(FP_NAMED_RANGES.COMPRAS);
+    const values = t.values || [];
+    const idx = (name, fallback) => {
+      const i = fpHeaderIndex_(t.headers || [], name);
+      return i >= 0 ? i : fallback;
+    };
+    const iCompraId = idx('CompraID', 0);
+    const iProdId = idx('ProductoID', 3);
+    const iProd = idx('Producto', 4);
+    const iKg = idx('Kg', 5);
+    const iCosto = idx('CostoKg', 6);
+    const iTotal = idx('Total', 7);
+
+    const agg = new Map(); // key -> {Producto, Kg, CostoKg, Total}
+    for (let i = 1; i < values.length; i++) {
+      const row = values[i] || [];
+      const cid = fpTrim_(row[iCompraId]);
+      if (cid !== id) continue;
+      const pid = fpTrim_(row[iProdId]) || '';
+      const nombre = fpTrim_(row[iProd]) || pid || 'Sin producto';
+      const kg = fpRound2_(fpToNumber_(row[iKg], 0));
+      const costo = fpRound2_(fpToNumber_(row[iCosto], 0));
+      const tot = fpRound2_(fpToNumber_(row[iTotal], 0));
+      const key = pid + '|' + costo;
+      const cur = agg.get(key) || { ProductoID: pid, Producto: nombre, Kg: 0, CostoKg: costo, Total: 0 };
+      cur.Kg = fpRound2_(cur.Kg + kg);
+      cur.Total = fpRound2_(cur.Total + tot);
+      agg.set(key, cur);
+    }
+
+    const items = Array.from(agg.values());
+    items.sort((a, b) => (b.Total - a.Total) || String(a.Producto).localeCompare(String(b.Producto)));
+    return fpOk_('OK', items);
   } catch (e) {
     return fpFail_(e.message);
   }
@@ -2249,7 +3032,7 @@ function uploadComprobante(blob, nombre) {
     if (!blob) return fpFail_('No se recibió archivo.');
     const fileName = fpTrim_(nombre) || ('comprobante_' + new Date().getTime());
 
-    const root = fpEnsureDriveFolder_('FinanzasPollos');
+    const root = fpEnsureDriveFolder_('Avicola Baccaro');
     const folder = fpEnsureDriveFolder_('Comprobantes', root);
 
     const file = folder.createFile(blob).setName(fileName);
@@ -2274,6 +3057,193 @@ function uploadComprobanteForm(formObject) {
     // Subimos a Drive y devolvemos la URL. La persistencia en la hoja "Comprobantes"
     // se realiza al guardar la venta (registrarVenta), no al subir el archivo.
     return uploadComprobante(formObject.myFile, nombre);
+  } catch (e) {
+    return fpFail_(e.message);
+  }
+}
+
+/**
+ * Comprobantes Mercado Pago (gestión)
+ * - Lista pagos MP (pendientes o todos) desde PAGOS.
+ * - Permite adjuntar URL a una venta/pago ya registrado.
+ */
+function listComprobantesMercadoPago(filters) {
+  try {
+    const f = filters || {};
+    const pendingOnly = (typeof f.pendingOnly === 'boolean') ? f.pendingOnly : (String(f.pendingOnly || '').toLowerCase() === 'true');
+    const desde = fpTrim_(f.desde || '');
+    const hasta = fpTrim_(f.hasta || '');
+    const limit = Math.max(1, Math.min(1000, fpToNumber_(f.limit, 250)));
+
+    // Lectura robusta: preferimos leer desde la hoja (getLastRow) para no depender del tamaño del named range.
+    // (Muchos usuarios cargan filas manualmente y el named range queda corto.)
+    const ss = fpSs_();
+    const pagosSh = ss.getSheetByName(FP_SHEETS.PAGOS);
+    const cliSh = ss.getSheetByName(FP_SHEETS.CLIENTES);
+
+    const toKey_ = (diaStr) => {
+      // dd/MM/yyyy -> yyyyMMdd
+      const s = fpTrim_(diaStr);
+      if (!/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return '';
+      return s.substring(6, 10) + s.substring(3, 5) + s.substring(0, 2);
+    };
+    const kDesde = desde ? toKey_(desde) : '';
+    const kHasta = hasta ? toKey_(hasta) : '';
+
+    const isMp_ = (v) => {
+      const s = String(v || '').toLowerCase().replace(/\s+/g, '');
+      return s === 'mercadopago' || s === 'mercado_pago' || s === 'mp';
+    };
+
+    // Cliente nombre
+    let cliT = [];
+    try {
+      if (cliSh) {
+        const lr = Math.max(1, cliSh.getLastRow());
+        cliT = cliSh.getRange(1, 1, lr, FP_HEADERS.CLIENTES.length).getValues();
+      } else {
+        cliT = fpGetTable_(FP_NAMED_RANGES.CLIENTES).values;
+      }
+    } catch (e) {
+      cliT = [];
+    }
+    const cliNameById = new Map();
+    for (let i = 1; i < cliT.length; i++) {
+      const id = fpTrim_(cliT[i][0]);
+      if (!id) continue;
+      cliNameById.set(id, fpTrim_(cliT[i][1]) || id);
+    }
+
+    let pagosT = [];
+    try {
+      if (pagosSh) {
+        const lr = Math.max(1, pagosSh.getLastRow());
+        pagosT = pagosSh.getRange(1, 1, lr, FP_HEADERS.PAGOS.length).getValues();
+      } else {
+        pagosT = fpGetTable_(FP_NAMED_RANGES.PAGOS).values;
+      }
+    } catch (e) {
+      pagosT = [];
+    }
+    const out = [];
+    for (let i = 1; i < pagosT.length; i++) {
+      const row = pagosT[i];
+      const dia = fpDiaStrFromCell_(row[0]);
+      const key = dia ? toKey_(dia) : '';
+      // Si hay filtros por fecha, necesitamos una clave comparable; si no, no descartamos la fila.
+      if ((kDesde || kHasta) && !key) continue;
+      if (kDesde && key < kDesde) continue;
+      if (kHasta && key > kHasta) continue;
+
+      const formaPago = fpTrim_(row[5]);
+      if (!isMp_(formaPago)) continue;
+
+      const cmp = fpTrim_(row[7]);
+      const isPending = (!cmp || cmp === 'PENDIENTE');
+      if (pendingOnly && !isPending) continue;
+
+      const clienteId = fpTrim_(row[3]);
+      const cliente = cliNameById.get(clienteId) || clienteId || '';
+      out.push({
+        Dia: dia || fpTrim_(row[0]) || '',
+        Hora: fpTrim_(row[1]) || '',
+        Cliente: cliente,
+        ClienteID: clienteId,
+        VehiculoID: fpTrim_(row[4]) || '',
+        VentaID: fpTrim_(row[2]) || '',
+        Monto: fpToNumber_(row[6], 0),
+        ComprobanteURL: cmp || '',
+        Estado: isPending ? 'Pendiente' : 'Cargado',
+      });
+    }
+
+    // Orden: más nuevo primero (dia+hora)
+    const toSortKey_ = (x) => {
+      const k = toKey_(x.Dia);
+      const h = String(x.Hora || '').replace(/[^0-9]/g, '').padEnd(6, '0');
+      return (k || '') + h;
+    };
+    out.sort((a, b) => toSortKey_(b).localeCompare(toSortKey_(a)));
+
+    return fpOk_('OK', { items: out.slice(0, limit) });
+  } catch (e) {
+    return fpFail_(e.message);
+  }
+}
+
+function setComprobanteMercadoPago(ventaId, comprobanteUrl) {
+  try {
+    const vId = fpTrim_(ventaId);
+    const url = fpTrim_(comprobanteUrl);
+    if (!vId) return fpFail_('VentaID es obligatorio.');
+    if (!url) return fpFail_('ComprobanteURL es obligatorio.');
+
+    const ss = fpSs_();
+    const pagosSh = ss.getSheetByName(FP_SHEETS.PAGOS);
+    let pagosRange = null;
+    let pagosValues = null;
+    if (pagosSh) {
+      const lr = Math.max(1, pagosSh.getLastRow());
+      pagosRange = pagosSh.getRange(1, 1, lr, FP_HEADERS.PAGOS.length);
+      pagosValues = pagosRange.getValues();
+    } else {
+      const pagosTable = fpGetTable_(FP_NAMED_RANGES.PAGOS);
+      pagosRange = pagosTable.range;
+      pagosValues = pagosTable.values;
+      if (pagosRange.getNumColumns() !== FP_HEADERS.PAGOS.length) throw new Error('PAGOS schema desactualizado');
+    }
+
+    const isMp_ = (v) => {
+      const s = String(v || '').toLowerCase().replace(/\s+/g, '');
+      return s === 'mercadopago' || s === 'mercado_pago' || s === 'mp';
+    };
+
+    let updated = 0;
+    let totalMp = 0;
+    let info = null; // {dia,hora,clienteId,vehiculoId}
+    for (let i = 1; i < pagosValues.length; i++) {
+      const row = pagosValues[i];
+      const rid = fpTrim_(row[2]);
+      if (!rid) continue;
+      if (rid !== vId) continue;
+      const formaPago = fpTrim_(row[5]);
+      if (!isMp_(formaPago)) continue;
+
+      const old = fpTrim_(row[7]);
+      // Solo actualiza si estaba pendiente / vacío, para no pisar uno cargado
+      if (old && old !== 'PENDIENTE') continue;
+
+      // Actualiza solo columna ComprobanteURL (H) para no pisar formatos/valores.
+      pagosRange.getCell(i + 1, 8).setValue(url);
+      updated++;
+      totalMp += fpToNumber_(row[6], 0);
+      if (!info) {
+        info = {
+          dia: fpDiaStrFromCell_(row[0]),
+          hora: fpTrim_(row[1]) || fpNowTime_(),
+          clienteId: fpTrim_(row[3]),
+          vehiculoId: fpTrim_(row[4]),
+        };
+      }
+    }
+
+    if (!updated) return fpFail_('No se encontraron pagos Mercado Pago pendientes para esa venta (o ya tiene comprobante).');
+
+    // Log en COMPROBANTES
+    try {
+      fpUpsertComprobanteByUrl_(url, {
+        dia: (info && info.dia) ? info.dia : fpNowDay_(),
+        hora: (info && info.hora) ? info.hora : fpNowTime_(),
+        vehiculoId: (info && info.vehiculoId) ? info.vehiculoId : '',
+        clienteId: (info && info.clienteId) ? info.clienteId : '',
+        productoId: 'Múltiples',
+        formaPago: 'Mercado Pago',
+        total: Math.round(totalMp * 100) / 100,
+      });
+    } catch (e) {}
+
+    refreshReportes();
+    return fpOk_('Comprobante actualizado', { updated: updated, ventaId: vId, comprobanteUrl: url });
   } catch (e) {
     return fpFail_(e.message);
   }
@@ -2315,21 +3285,23 @@ function refreshReportes() {
 
     // Bloques y rangos auxiliares
     // Ventas del día por pago (A4:B??)
+    // Nota: Excluye pagos de Mercado Pago sin comprobante (PENDIENTE o vacío) del balance
     sh.getRange(4, 1, 1, 2).setValues([['Ventas del día por Forma de pago', 'Total']]);
     sh.getRange(5, 1).setFormula(
       '=IFERROR(' +
-        'QUERY(PAGOS,"select Col6, sum(Col7) where Col1 = \'"&TEXT(TODAY(),"dd/MM/yyyy")&"\' group by Col6 label sum(Col7) \'\'",1),' +
-        'IFERROR(QUERY(VENTAS,"select Col8, sum(Col9) where Col1 = \'"&TEXT(TODAY(),"dd/MM/yyyy")&"\' group by Col8 label sum(Col9) \'\'",1),{"Sin datos",0})' +
+        'QUERY(PAGOS,"select Col6, sum(Col7) where Col1 = \'"&TEXT(TODAY(),"dd/MM/yyyy")&"\' and Col6 <> \'Cuenta corriente\' and (Col6 <> \'Mercado Pago\' or (Col8 <> \'PENDIENTE\' and Col8 <> \'\')) group by Col6 label sum(Col7) \'\'",1),' +
+        'IFERROR(QUERY(VENTAS,"select Col8, sum(Col9) where Col1 = \'"&TEXT(TODAY(),"dd/MM/yyyy")&"\' and Col8 <> \'Cuenta corriente\' group by Col8 label sum(Col9) \'\'",1),{"Sin datos",0})' +
       ')'
     );
 
     // Ventas del mes por pago (D4:E??)
     sh.getRange(4, 4, 1, 2).setValues([['Ventas del mes por Forma de pago', 'Total']]);
     // Filtra por mes/año usando MID sobre "dd/MM/yyyy" -> desde 4, largo 7 => "MM/yyyy"
+    // Nota: Excluye pagos de Mercado Pago sin comprobante (PENDIENTE o vacío) del balance
     sh.getRange(5, 4).setFormula(
       '=IFERROR(' +
-        'QUERY({MID(INDEX(PAGOS,0,1),4,7),INDEX(PAGOS,0,6),INDEX(PAGOS,0,7)},"select Col2, sum(Col3) where Col1 = \'"&TEXT(TODAY(),"MM/yyyy")&"\' group by Col2 label sum(Col3) \'\'",1),' +
-        'IFERROR(QUERY({MID(INDEX(VENTAS,0,1),4,7),INDEX(VENTAS,0,8),INDEX(VENTAS,0,9)},"select Col2, sum(Col3) where Col1 = \'"&TEXT(TODAY(),"MM/yyyy")&"\' group by Col2 label sum(Col3) \'\'",1),{"Sin datos",0})' +
+        'QUERY({MID(INDEX(PAGOS,0,1),4,7),INDEX(PAGOS,0,6),INDEX(PAGOS,0,7),INDEX(PAGOS,0,8)},"select Col2, sum(Col3) where Col1 = \'"&TEXT(TODAY(),"MM/yyyy")&"\' and Col2 <> \'Cuenta corriente\' and (Col2 <> \'Mercado Pago\' or (Col4 <> \'PENDIENTE\' and Col4 <> \'\')) group by Col2 label sum(Col3) \'\'",1),' +
+        'IFERROR(QUERY({MID(INDEX(VENTAS,0,1),4,7),INDEX(VENTAS,0,8),INDEX(VENTAS,0,9)},"select Col2, sum(Col3) where Col1 = \'"&TEXT(TODAY(),"MM/yyyy")&"\' and Col2 <> \'Cuenta corriente\' group by Col2 label sum(Col3) \'\'",1),{"Sin datos",0})' +
       ')'
     );
 
@@ -2428,23 +3400,50 @@ function fpDefaultReportesSnapshot_() {
       ['Mes', 'Egreso'],
       ['Sin datos', 0],
     ],
+    ingresosMes: [
+      ['Mes', 'Ingreso'],
+      ['Sin datos', 0],
+    ],
+    balanceMes: [
+      ['Mes', 'Balance'],
+      ['Sin datos', 0],
+    ],
+    ventasTipoPorMes: [
+      ['Mes', 'Minorista', 'Mayorista', 'Especial', 'Precio de lista'],
+      ['Sin datos', 0, 0, 0, 0],
+    ],
     egresosCategoriaMes: [
       ['Categoría', 'Egreso (mes)'],
       ['Sin datos', 0],
     ],
-    stockSin: [
+    stockNegativo: [
       ['Producto', 'Kg'],
       ['Sin datos', 0],
     ],
-    stockBajo: [
-      ['Producto', 'Kg'],
-      ['Sin datos', 0],
+    balanceMercaderiaDia: [
+      ['Producto', 'Vendido (Kg)', 'Comprado (Kg)', 'Diferencia (Kg)', 'Stock actual (Kg)'],
+      ['Sin datos', 0, 0, 0, 0],
     ],
-    stockLowThreshold: 5,
-    balance: [
-      ['Ingresos del mes', 'Egresos del mes', 'Balance'],
-      [0, 0, 0],
-    ],
+    balance: {
+      dia: {
+        ingresos: 0,
+        egresos: 0,
+        balance: 0,
+        label: 'del día'
+      },
+      mensual: {
+        ingresos: 0,
+        egresos: 0,
+        balance: 0,
+        label: 'del mes'
+      },
+      anual: {
+        ingresos: 0,
+        egresos: 0,
+        balance: 0,
+        label: 'del año'
+      }
+    },
   };
 }
 
@@ -2455,14 +3454,6 @@ function fpDefaultReportesSnapshot_() {
 function fpComputeReportesSnapshot_() {
   const today = fpNowDay_();               // dd/MM/yyyy (texto)
   const monthKey = today.substring(3, 10); // MM/yyyy
-
-  // Umbral configurable para "stock bajo"
-  let stockLowThreshold = 5;
-  try {
-    const cfg = getConfig('STOCK_LOW_THRESHOLD');
-    const n = Number(cfg);
-    if (Number.isFinite(n) && n >= 0) stockLowThreshold = n; // puede ser decimal (Kg)
-  } catch (e) {}
 
   // Cache de productos: id -> nombre (para mostrar reportes más legibles)
   const prodNameById = new Map();
@@ -2489,58 +3480,92 @@ function fpComputeReportesSnapshot_() {
   // Mapas
   const ventasDiaPago = new Map();  // formaPago -> total
   const ventasMesPago = new Map();  // formaPago -> total
-  const ventasDiaTipo = new Map(); // minorista/mayorista/especial -> total
-  const ventasMesTipo = new Map(); // minorista/mayorista/especial -> total
+  const ventasDiaTipo = new Map(); // minorista/mayorista/especial/lista -> total
+  const ventasMesTipo = new Map(); // minorista/mayorista/especial/lista -> total
   const ingresosProd = new Map();   // productoId -> total
+  const ingresosPorMes = new Map(); // MM/yyyy -> total (histórico)
+  const ventasTipoPorMes = new Map(); // MM/yyyy -> Map(tierLabel -> total)
   const egresosPorMes = new Map();  // MM/yyyy -> total
   const egresosPorCategoriaMes = new Map(); // categoria -> total (mes actual)
 
   let ingresosMesTotal = 0;
 
-  // Ventas por forma de pago:
+  const isCuentaCorriente_ = (fp) => String(fp || '').trim().toLowerCase() === 'cuenta corriente';
+  const isMercadoPago_ = (fp) => {
+    const s = String(fp || '').toLowerCase().replace(/\s+/g, '');
+    return s === 'mercadopago' || s === 'mercado_pago' || s === 'mp';
+  };
+
+  // Ventas por forma de pago (ingresos cobrados):
   // - Preferimos PAGOS (pago mixto)
   // - Fallback: VENTAS legacy (FormaPago única por venta)
+  // Nota: Excluye pagos de Mercado Pago sin comprobante (PENDIENTE o vacío) del balance
   let ingresosFromVentasForMonth = 0;
+  let ingresosDiaTotal = 0;
+  let ingresosAnioTotal = 0;
+  const yearKey = today.substring(6, 10); // yyyy
   try {
     const p = fpGetTable_(FP_NAMED_RANGES.PAGOS).values;
     for (let i = 1; i < p.length; i++) {
       const dia = fpDiaStrFromCell_(p[i][0]);
       if (!dia) continue;
       const formaPago = fpTrim_(p[i][5]) || 'Sin especificar';
+      const isCc = isCuentaCorriente_(formaPago);
+      const isMp = isMercadoPago_(formaPago);
+      const comprobante = fpTrim_(p[i][7] || '');
       const monto = fpToNumber_(p[i][6], 0);
+
+      // Excluir Mercado Pago sin comprobante del balance
+      const excluirDelBalance = isMp && (comprobante === '' || comprobante === 'PENDIENTE');
 
       if (dia === today) {
         ventasDiaPago.set(formaPago, (ventasDiaPago.get(formaPago) || 0) + monto);
+        if (!isCc && !excluirDelBalance) ingresosDiaTotal += monto;
       }
       const mk = dia.substring(3, 10);
+      const yearStr = dia.substring(6, 10);
       if (mk === monthKey) {
         ventasMesPago.set(formaPago, (ventasMesPago.get(formaPago) || 0) + monto);
-        ingresosMesTotal += monto;
+        // Cuenta corriente: es venta/deuda, no un ingreso cobrado
+        // Mercado Pago sin comprobante: no se cuenta hasta que se cargue el comprobante
+        if (!isCc && !excluirDelBalance) ingresosMesTotal += monto;
       }
+      if (yearStr === yearKey && !isCc && !excluirDelBalance) {
+        ingresosAnioTotal += monto;
+      }
+      // Histórico de ingresos por mes (desde PAGOS; excluye cuenta corriente y MP sin comprobante)
+      if (!isCc && !excluirDelBalance) ingresosPorMes.set(mk, (ingresosPorMes.get(mk) || 0) + monto);
     }
   } catch (e) {
     // Fallback a legacy
-    try {
-      const v = fpGetTable_(FP_NAMED_RANGES.VENTAS).values;
-      for (let i = 1; i < v.length; i++) {
-        const dia = fpDiaStrFromCell_(v[i][0]);
-        if (!dia) continue;
+  try {
+    const v = fpGetTable_(FP_NAMED_RANGES.VENTAS).values;
+    for (let i = 1; i < v.length; i++) {
+      const dia = fpDiaStrFromCell_(v[i][0]);
+      if (!dia) continue;
         const formaPago = fpTrim_(v[i][7]) || 'Sin especificar';
+        const isCc = isCuentaCorriente_(formaPago);
         const total = fpToNumber_(v[i][8], 0);
+        const yearStr = dia.substring(6, 10);
 
-        if (dia === today) {
-          ventasDiaPago.set(formaPago, (ventasDiaPago.get(formaPago) || 0) + total);
-        }
+      if (dia === today) {
+        ventasDiaPago.set(formaPago, (ventasDiaPago.get(formaPago) || 0) + total);
+        if (!isCc) ingresosDiaTotal += total;
+      }
         const mk = dia.substring(3, 10);
-        if (mk === monthKey) {
-          ventasMesPago.set(formaPago, (ventasMesPago.get(formaPago) || 0) + total);
-          ingresosMesTotal += total;
+      if (mk === monthKey) {
+        ventasMesPago.set(formaPago, (ventasMesPago.get(formaPago) || 0) + total);
+        if (!isCc) ingresosMesTotal += total;
         }
+      if (yearStr === yearKey && !isCc) {
+        ingresosAnioTotal += total;
+      }
+        if (!isCc) ingresosPorMes.set(mk, (ingresosPorMes.get(mk) || 0) + total);
       }
     } catch (e2) {}
   }
 
-  // Ingresos por producto + ingresos del mes (siempre desde VENTAS - ítems)
+  // Ventas por producto + ventas del mes por tipo (siempre desde VENTAS - ítems)
   try {
     const v = fpGetTable_(FP_NAMED_RANGES.VENTAS).values;
     for (let i = 1; i < v.length; i++) {
@@ -2552,10 +3577,19 @@ function fpComputeReportesSnapshot_() {
       ingresosProd.set(prodId, (ingresosProd.get(prodId) || 0) + total);
 
       const tier = fpNormalizePriceTier_(v[i][10] ?? '');
-      const tierLabel = (tier === 'especial') ? 'Especial' : (tier === 'mayorista' ? 'Mayorista' : 'Minorista');
+      const tierLabel =
+        (tier === 'especial') ? 'Especial'
+        : (tier === 'mayorista') ? 'Mayorista'
+        : (tier === 'lista') ? 'Precio de lista'
+        : 'Minorista';
       if (dia === today) ventasDiaTipo.set(tierLabel, (ventasDiaTipo.get(tierLabel) || 0) + total);
 
       const mk = dia.substring(3, 10);
+      {
+        let tm = ventasTipoPorMes.get(mk);
+        if (!tm) { tm = new Map(); ventasTipoPorMes.set(mk, tm); }
+        tm.set(tierLabel, (tm.get(tierLabel) || 0) + total);
+      }
       if (mk === monthKey) {
         ingresosFromVentasForMonth += total;
         ventasMesTipo.set(tierLabel, (ventasMesTipo.get(tierLabel) || 0) + total);
@@ -2563,24 +3597,36 @@ function fpComputeReportesSnapshot_() {
     }
   } catch (e) {}
 
-  // Si hay pago mixto, ingresosMesTotal (por pagos) debería coincidir con ingresosFromVentasForMonth.
-  // Para evitar inconsistencias si el usuario aún no tiene PAGOS, usamos el mayor de ambos.
-  if (ingresosFromVentasForMonth > ingresosMesTotal) ingresosMesTotal = ingresosFromVentasForMonth;
+  // Si el usuario aún no tiene PAGOS (legacy), usamos ventas como fallback para el ingreso del mes.
+  // Nota: cuenta corriente se excluye en el bloque de fallback.
+  if (!ventasMesPago.size && ingresosFromVentasForMonth > ingresosMesTotal) ingresosMesTotal = ingresosFromVentasForMonth;
 
   // Egresos
   let egresosMesTotal = 0;
+  let egresosDiaTotal = 0;
+  let egresosAnioTotal = 0;
   try {
     const e = fpGetTable_(FP_NAMED_RANGES.EGRESOS).values;
     for (let i = 1; i < e.length; i++) {
       const fecha = e[i][0];
       if (!fecha) continue;
       let mk = '';
+      let diaStr = '';
+      let yearStr = '';
       if (fecha instanceof Date) {
         mk = fpMonthKey_(fecha);
+        diaStr = fpDiaStrFromCell_(fecha);
+        yearStr = String(fecha.getFullYear());
       } else {
         const s = fpTrim_(fecha);
-        if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) mk = s.substring(3, 10);
-        else if (/^\d{2}\/\d{4}$/.test(s)) mk = s; // ya viene MM/yyyy
+        if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) {
+          mk = s.substring(3, 10);
+          diaStr = s;
+          yearStr = s.substring(6, 10);
+        } else if (/^\d{2}\/\d{4}$/.test(s)) {
+          mk = s; // ya viene MM/yyyy
+          yearStr = s.substring(3, 7);
+        }
       }
       if (!mk) continue;
 
@@ -2591,14 +3637,48 @@ function fpComputeReportesSnapshot_() {
         const cat = fpTitleCase_(fpTrim_(e[i][1])) || 'Sin categoría';
         egresosPorCategoriaMes.set(cat, (egresosPorCategoriaMes.get(cat) || 0) + monto);
       }
+      if (diaStr === today) {
+        egresosDiaTotal += monto;
+      }
+      if (yearStr === yearKey) {
+        egresosAnioTotal += monto;
+      }
     }
   } catch (e) {
     // Si no existe EGRESOS aún, se mantiene en 0
   }
 
-  // Control de stock (global)
-  const sinStock = [];
-  const stockBajo = [];
+  // Balance de mercadería del día (por producto): vendido vs comprado
+  const ventasKgDia = new Map();   // productoId -> Kg vendidos (hoy)
+  const comprasKgDia = new Map();  // productoId -> Kg comprados (hoy)
+  try {
+    const v = fpGetTable_(FP_NAMED_RANGES.VENTAS).values;
+    for (let i = 1; i < v.length; i++) {
+      const dia = fpDiaStrFromCell_(v[i][0]);
+      if (dia !== today) continue;
+      const pid = fpTrim_(v[i][4]);
+      if (!pid) continue;
+      const kg = fpRound2_(fpToNumber_(v[i][5], 0));
+      if (!kg) continue;
+      ventasKgDia.set(pid, fpRound2_((ventasKgDia.get(pid) || 0) + kg));
+    }
+  } catch (e) {}
+  try {
+    const c = fpGetTable_(FP_NAMED_RANGES.COMPRAS).values;
+    for (let i = 1; i < c.length; i++) {
+      const dia = fpDiaStrFromCell_(c[i][2]);
+      if (dia !== today) continue;
+      const pid = fpTrim_(c[i][3]);
+      if (!pid) continue;
+      const kg = fpRound2_(fpToNumber_(c[i][5], 0));
+      if (!kg) continue;
+      comprasKgDia.set(pid, fpRound2_((comprasKgDia.get(pid) || 0) + kg));
+    }
+  } catch (e) {}
+
+  // Stock actual (para balance mercadería) + stock negativo (actual)
+  const stockNeg = [];
+  const stockByProdId = new Map();
   try {
     const pt = fpGetTable_(FP_NAMED_RANGES.PRODUCTOS);
     const p = pt.values;
@@ -2607,14 +3687,13 @@ function fpComputeReportesSnapshot_() {
       const id = fpTrim_(row[0]);
       if (!id) continue;
       const nombre = fpTrim_(row[1]) || id;
-      const stock = fpToNumber_(fpGetByHeader_(pt, row, 'Stock', 5), 0);
-      if (stock <= 0) sinStock.push([nombre, 0]);
-      else if (stockLowThreshold > 0 && stock <= stockLowThreshold) stockBajo.push([nombre, stock]);
+      const stock = fpRound2_(fpToNumber_(fpGetByHeader_(pt, row, 'Stock', (pt.headers || []).length ? (pt.headers.length - 1) : 6), 0));
+      stockByProdId.set(id, stock);
+      if (stock < 0) stockNeg.push([nombre, stock]);
     }
   } catch (e) {}
 
-  sinStock.sort((a, b) => a[1] - b[1] || String(a[0]).localeCompare(String(b[0])));
-  stockBajo.sort((a, b) => a[1] - b[1] || String(a[0]).localeCompare(String(b[0])));
+  stockNeg.sort((a, b) => a[1] - b[1] || String(a[0]).localeCompare(String(b[0])));
 
   // Tablas 2D
   const ventasDia = [['Forma de pago', 'Total']];
@@ -2637,11 +3716,10 @@ function fpComputeReportesSnapshot_() {
 
   const ventasTipoDia = [['Tipo de venta', 'Total']];
   if (ventasDiaTipo.size) {
-    // Orden fijo: Minorista, Mayorista, Especial
-    const order = ['Minorista', 'Mayorista', 'Especial'];
-    order.forEach(k => {
-      if (ventasDiaTipo.has(k)) ventasTipoDia.push([k, ventasDiaTipo.get(k)]);
-    });
+    // Orden fijo: Minorista, Mayorista, Especial, Precio de lista
+    const order = ['Minorista', 'Mayorista', 'Especial', 'Precio de lista'];
+    // Siempre mostramos los 4 (si hubo ventas en el día), aunque alguno sea 0
+    order.forEach(k => ventasTipoDia.push([k, ventasDiaTipo.get(k) || 0]));
     Array.from(ventasDiaTipo.entries()).forEach(([k, v]) => {
       if (!order.includes(k)) ventasTipoDia.push([k, v]);
     });
@@ -2651,10 +3729,9 @@ function fpComputeReportesSnapshot_() {
 
   const ventasTipoMes = [['Tipo de venta', 'Total']];
   if (ventasMesTipo.size) {
-    const order = ['Minorista', 'Mayorista', 'Especial'];
-    order.forEach(k => {
-      if (ventasMesTipo.has(k)) ventasTipoMes.push([k, ventasMesTipo.get(k)]);
-    });
+    const order = ['Minorista', 'Mayorista', 'Especial', 'Precio de lista'];
+    // Siempre mostramos los 4 (si hubo ventas en el mes), aunque alguno sea 0
+    order.forEach(k => ventasTipoMes.push([k, ventasMesTipo.get(k) || 0]));
     Array.from(ventasMesTipo.entries()).forEach(([k, v]) => {
       if (!order.includes(k)) ventasTipoMes.push([k, v]);
     });
@@ -2703,6 +3780,70 @@ function fpComputeReportesSnapshot_() {
     egresosMes.push(['Sin datos', 0]);
   }
 
+  // Ingresos por mes (histórico)
+  const ingresosMes = [['Mes', 'Ingreso']];
+  if (ingresosPorMes.size) {
+    Array.from(ingresosPorMes.entries())
+      .sort((a, b) => {
+        const pa = a[0].split('/');
+        const pb = b[0].split('/');
+        const da = new Date(Number(pa[1]), Number(pa[0]) - 1, 1).getTime();
+        const db = new Date(Number(pb[1]), Number(pb[0]) - 1, 1).getTime();
+        return da - db;
+      })
+      .forEach(([mk, tot]) => ingresosMes.push([mk, tot]));
+  } else {
+    ingresosMes.push(['Sin datos', 0]);
+  }
+
+  // Balance por mes (histórico): ingresos - egresos
+  const balanceMesHistorico = [['Mes', 'Balance']];
+  const allMonths = new Set();
+  Array.from(ingresosPorMes.keys()).forEach(k => allMonths.add(k));
+  Array.from(egresosPorMes.keys()).forEach(k => allMonths.add(k));
+  if (allMonths.size) {
+    Array.from(allMonths.values())
+      .sort((a, b) => {
+        const pa = a.split('/');
+        const pb = b.split('/');
+        const da = new Date(Number(pa[1]), Number(pa[0]) - 1, 1).getTime();
+        const db = new Date(Number(pb[1]), Number(pb[0]) - 1, 1).getTime();
+        return da - db;
+      })
+      .forEach(mk => {
+        const ing = ingresosPorMes.get(mk) || 0;
+        const egr = egresosPorMes.get(mk) || 0;
+        balanceMesHistorico.push([mk, ing - egr]);
+      });
+  } else {
+    balanceMesHistorico.push(['Sin datos', 0]);
+  }
+
+  // Ventas por mes por tipo (histórico)
+  const ventasTipoPorMesTbl = [['Mes', 'Minorista', 'Mayorista', 'Especial', 'Precio de lista']];
+  if (allMonths.size) {
+    Array.from(allMonths.values())
+      .sort((a, b) => {
+        const pa = a.split('/');
+        const pb = b.split('/');
+        const da = new Date(Number(pa[1]), Number(pa[0]) - 1, 1).getTime();
+        const db = new Date(Number(pb[1]), Number(pb[0]) - 1, 1).getTime();
+        return da - db;
+      })
+      .forEach(mk => {
+        const tm = ventasTipoPorMes.get(mk) || new Map();
+        ventasTipoPorMesTbl.push([
+          mk,
+          tm.get('Minorista') || 0,
+          tm.get('Mayorista') || 0,
+          tm.get('Especial') || 0,
+          tm.get('Precio de lista') || 0,
+        ]);
+      });
+  } else {
+    ventasTipoPorMesTbl.push(['Sin datos', 0, 0, 0, 0]);
+  }
+
   const egresosCategoriaMes = [['Categoría', 'Egreso (mes)']];
   if (egresosPorCategoriaMes.size) {
     Array.from(egresosPorCategoriaMes.entries())
@@ -2713,18 +3854,82 @@ function fpComputeReportesSnapshot_() {
     egresosCategoriaMes.push(['Sin datos', 0]);
   }
 
-  const stockSin = [['Producto', 'Kg']];
-  if (sinStock.length) stockSin.push(...sinStock.slice(0, 200));
-  else stockSin.push(['Sin datos', 0]);
+  const stockNegativo = [['Producto', 'Kg']];
+  if (stockNeg.length) stockNegativo.push(...stockNeg.slice(0, 200));
+  else stockNegativo.push(['Sin datos', 0]);
 
-  const stockBajoTbl = [['Producto', 'Kg']];
-  if (stockBajo.length) stockBajoTbl.push(...stockBajo.slice(0, 200));
-  else stockBajoTbl.push(['Sin datos', 0]);
+  // Balance mercadería del día (ventas vs compras) - incluye productos con actividad hoy o stock negativo
+  const balanceMercaderiaDia = [['Producto', 'Vendido (Kg)', 'Comprado (Kg)', 'Diferencia (Kg)', 'Stock actual (Kg)']];
+  try {
+    const ids = new Set();
+    Array.from(ventasKgDia.keys()).forEach(x => ids.add(x));
+    Array.from(comprasKgDia.keys()).forEach(x => ids.add(x));
+    // incluir productos con stock negativo aunque no hayan tenido movimientos hoy
+    stockByProdId.forEach((st, pid) => { if (st < 0) ids.add(pid); });
 
-  const balance = [
-    ['Ingresos del mes', 'Egresos del mes', 'Balance'],
-    [ingresosMesTotal, egresosMesTotal, ingresosMesTotal - egresosMesTotal],
-  ];
+    const rows = [];
+    ids.forEach(pid => {
+      const vendido = fpRound2_(ventasKgDia.get(pid) || 0);
+      const comprado = fpRound2_(comprasKgDia.get(pid) || 0);
+      const diff = fpRound2_(comprado - vendido);
+      const stock = fpRound2_(stockByProdId.get(pid) || 0);
+      // display name consistente con otros reportes
+      let display = pid;
+      const key = fpTrim_(pid);
+      const low = key.toLowerCase();
+      const idx = low.indexOf('_');
+      const uuid = (idx >= 0 && idx < low.length - 1) ? low.substring(idx + 1) : '';
+      display =
+        prodNameById.get(key) ||
+        prodNameByIdLower.get(low) ||
+        (uuid ? (prodNameByUuid.get(uuid) || '') : '') ||
+        key;
+      rows.push([display, vendido, comprado, diff, stock]);
+    });
+
+    // Orden: stock negativo primero, luego mayor faltante (vendido - comprado), luego nombre
+    rows.sort((a, b) => {
+      const sa = Number(a[4] || 0), sb = Number(b[4] || 0);
+      const na = (sa < 0), nb = (sb < 0);
+      if (na !== nb) return na ? -1 : 1;
+      const faltA = Number(a[1] || 0) - Number(a[2] || 0);
+      const faltB = Number(b[1] || 0) - Number(b[2] || 0);
+      if (faltA !== faltB) return faltB - faltA;
+      return String(a[0] || '').localeCompare(String(b[0] || ''));
+    });
+
+    if (rows.length) balanceMercaderiaDia.push(...rows.slice(0, 250));
+    else balanceMercaderiaDia.push(['Sin datos', 0, 0, 0, 0]);
+  } catch (e) {
+    balanceMercaderiaDia.push(['Sin datos', 0, 0, 0, 0]);
+  }
+
+  // Calcular balances por período
+  const balanceDia = ingresosDiaTotal - egresosDiaTotal;
+  const balanceMes = ingresosMesTotal - egresosMesTotal;
+  const balanceAnio = ingresosAnioTotal - egresosAnioTotal;
+
+  // Balance con todos los períodos para que el frontend seleccione según el modo
+  const balance = {
+    dia: {
+      ingresos: ingresosDiaTotal,
+      egresos: egresosDiaTotal,
+      balance: balanceDia,
+      label: 'del día'
+    },
+    mensual: {
+      ingresos: ingresosMesTotal,
+      egresos: egresosMesTotal,
+      balance: balanceMes,
+      label: 'del mes'
+    },
+    anual: {
+      ingresos: ingresosAnioTotal,
+      egresos: egresosAnioTotal,
+      balance: balanceAnio,
+      label: 'del año'
+    }
+  };
 
   return {
     ventasDia,
@@ -2733,10 +3938,12 @@ function fpComputeReportesSnapshot_() {
     ventasTipoMes,
     ingresosProducto,
     egresosMes,
+    ingresosMes,
+    balanceMes: balanceMesHistorico,
+    ventasTipoPorMes: ventasTipoPorMesTbl,
     egresosCategoriaMes,
-    stockSin,
-    stockBajo: stockBajoTbl,
-    stockLowThreshold,
+    stockNegativo,
+    balanceMercaderiaDia,
     balance
   };
 }
@@ -2754,6 +3961,12 @@ function fpDiaStrFromCell_(value) {
   if (!s) return '';
   // Caso común: ya está en dd/MM/yyyy
   if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+  // Tolerancia: si viene con hora u otros textos, extraemos el primer dd/MM/yyyy
+  const dmy = /(\d{2})\/(\d{2})\/(\d{4})/.exec(s);
+  if (dmy) return `${dmy[1]}/${dmy[2]}/${dmy[3]}`;
+  // Tolerancia: dd-MM-yyyy
+  const dmy2 = /(\d{2})-(\d{2})-(\d{4})/.exec(s);
+  if (dmy2) return `${dmy2[1]}/${dmy2[2]}/${dmy2[3]}`;
   // ISO (yyyy-mm-dd...) -> dd/MM/yyyy
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
   if (m) return `${m[3]}/${m[2]}/${m[1]}`;

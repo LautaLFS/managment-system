@@ -77,6 +77,25 @@
       }
       .rep-chart{ margin-top:10px; min-height:220px; }
 
+      /* Radios (vista) - override de Styles.html (label/input global) */
+      .rep-mode{ display:flex; align-items:center; gap:14px; flex-wrap:nowrap; }
+      .rep-mode .rep-mode-item{
+        display:inline-flex;
+        align-items:center;
+        gap:8px;
+        margin:0 !important;
+        font-size:13px;
+        color:#0f172a;
+        cursor:pointer;
+        white-space:nowrap;
+      }
+      .rep-mode input[type="radio"]{
+        width:auto !important;
+        padding:0 !important;
+        border:none !important;
+        box-shadow:none !important;
+      }
+
       /* Control de stock (pastel) */
       .stock-box{
         box-shadow:none !important;
@@ -100,17 +119,30 @@
         </div>
         <div class="fp-row">
           <div class="rep-left" style="margin-right:6px; flex-wrap:nowrap">
+            <div class="rep-mode" style="overflow-x:auto; padding-bottom:2px">
+              <label class="rep-mode-item">
+                <input type="radio" name="repMode" value="diario" onchange="onModeChange_(this.value)" />
+                <span>Diario</span>
+              </label>
+              <label class="rep-mode-item">
+                <input type="radio" name="repMode" value="mensual" onchange="onModeChange_(this.value)" />
+                <span>Mensual</span>
+              </label>
+              <label class="rep-mode-item">
+                <input type="radio" name="repMode" value="anual" onchange="onModeChange_(this.value)" />
+                <span>Anual</span>
+              </label>
+              <label class="rep-mode-item">
+                <input type="radio" name="repMode" value="todos" checked onchange="onModeChange_(this.value)" />
+                <span>Todos</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="rep-left" id="repSelectBox" style="margin-right:6px; flex-wrap:nowrap">
             <span style="color:#64748b; font-size:13px; white-space:nowrap">Seleccionar reporte:</span>
             <select id="repSelect" onchange="onSelectChange_(this)" class="fp-empty" style="width:260px; min-width:260px; flex:0 0 260px">
               <option value="" disabled selected hidden>Seleccionar...</option>
-              <option value="ventasDia">Ventas del día por forma de pago</option>
-              <option value="ventasMes">Ventas del mes por forma de pago</option>
-              <option value="ventasTipoDia">Ventas del día por tipo</option>
-              <option value="ventasTipoMes">Ventas del mes por tipo</option>
-              <option value="ingresosProducto">Ingresos por producto</option>
-              <option value="egresosMes">Egresos por mes</option>
-              <option value="egresosCategoriaMes">Egresos del mes por categoría</option>
-              <option value="stockControl">Control de stock</option>
             </select>
           </div>
           <button class="fp-btn" onclick="cargar()">Refrescar</button>
@@ -167,10 +199,28 @@
           <div id="chIng" class="rep-chart"></div>
         </div>
 
+        <div class="fp-card rep-section" data-report="ingresosMes">
+          <div class="fp-title" style="font-size:14px">Ingresos por mes</div>
+          <div id="tblIngMes" style="margin-top:8px"></div>
+          <div id="chIngMes" class="rep-chart"></div>
+        </div>
+
         <div class="fp-card rep-section" data-report="egresosMes">
           <div class="fp-title" style="font-size:14px">Egresos por mes</div>
           <div id="tblEgr" style="margin-top:8px"></div>
           <div id="chEgrMes" class="rep-chart"></div>
+        </div>
+
+        <div class="fp-card rep-section" data-report="balanceMes">
+          <div class="fp-title" style="font-size:14px">Balance por mes</div>
+          <div id="tblBalMes" style="margin-top:8px"></div>
+          <div id="chBalMes" class="rep-chart"></div>
+        </div>
+
+        <div class="fp-card rep-section" data-report="ventasTipoPorMes">
+          <div class="fp-title" style="font-size:14px">Ventas por mes por tipo</div>
+          <div id="tblTipoPorMes" style="margin-top:8px"></div>
+          <div id="chTipoPorMes" class="rep-chart"></div>
         </div>
 
         <div class="fp-card rep-section" data-report="egresosCategoriaMes">
@@ -182,23 +232,23 @@
           </div>
         </div>
 
-        <div class="fp-card rep-section" data-report="stockControl">
-          <div class="fp-title" style="font-size:14px">Control de stock</div>
+        <div class="fp-card rep-section" data-report="balanceMercaderiaDia">
+          <div class="fp-title" style="font-size:14px">Balance de mercadería (día)</div>
           <div class="fp-help" style="margin-top:6px">
-            Umbral de stock bajo (Kg): <b id="stockTh">5</b>
+            Muestra stock negativo actual y el balance de hoy: vendido vs comprado.
           </div>
           <div class="fp-grid" style="margin-top:10px">
             <div class="fp-card stock-box stock-box--sin">
-              <div class="fp-title" style="font-size:13px">Sin stock</div>
-              <div id="tblStockSin" style="margin-top:8px"></div>
+              <div class="fp-title" style="font-size:13px">Stock negativo</div>
+              <div id="tblStockNeg" style="margin-top:8px"></div>
             </div>
             <div class="fp-card stock-box stock-box--bajo">
-              <div class="fp-title" style="font-size:13px">Stock bajo</div>
-              <div id="tblStockBajo" style="margin-top:8px"></div>
+              <div class="fp-title" style="font-size:13px">Balance del día</div>
+              <div id="tblBalMercDia" style="margin-top:8px"></div>
             </div>
           </div>
-          <div id="chStockBajo" class="rep-chart"></div>
         </div>
+
       </div>
     </div>
 
@@ -207,7 +257,7 @@
 
     <?!= include('ClientUtils'); ?>
     <script>
-      google.charts.load('current', {'packages':['table','corechart']});
+      google.charts.load('current', {'packages':['table','corechart'], 'language':'es'});
 
       let SNAP = null;
 
@@ -274,12 +324,13 @@
         if(!v.length || v.length < 2){ byId(containerId).innerHTML = ''; return; }
         const data = google.visualization.arrayToDataTable(v);
         const chart = new google.visualization.LineChart(byId(containerId));
+        const multi = (v[0] && v[0].length && v[0].length > 2);
         chart.draw(data, {
           title: title || '',
-          legend: { position:'none' },
+          legend: { position: multi ? 'bottom' : 'none', textStyle:{ color:'#475569', fontSize:12 } },
           chartArea: { left: 56, top: 30, width:'82%', height:'78%' },
           backgroundColor: 'transparent',
-          colors: ['#93c5fd'],
+          colors: multi ? ['#93c5fd','#86efac','#fdba74','#fca5a5'] : ['#93c5fd'],
           pointSize: 4,
           hAxis: { textStyle:{ color:'#475569' } },
           vAxis: { textStyle:{ color:'#475569' }, gridlines:{ color:'rgba(15,23,42,.08)' } }
@@ -302,15 +353,86 @@
         sel.classList.toggle('fp-empty', isEmpty);
       }
 
-      function setDetailView_(reportId){
-        const btnVolver = byId('btnVolver');
+      const REPORTS_ = [
+        // Diario
+        { id:'ventasDia', label:'Ventas del día por forma de pago', mode:'diario' },
+        { id:'ventasTipoDia', label:'Ventas del día por tipo', mode:'diario' },
+        { id:'balanceMercaderiaDia', label:'Balance de mercadería (día)', mode:'diario' },
+        // Mensual
+        { id:'ventasMes', label:'Ventas del mes por forma de pago', mode:'mensual' },
+        { id:'ventasTipoMes', label:'Ventas del mes por tipo', mode:'mensual' },
+        { id:'ingresosProducto', label:'Ingresos por producto', mode:'mensual' },
+        { id:'egresosCategoriaMes', label:'Egresos del mes por categoría', mode:'mensual' },
+        // Anual (histórico)
+        { id:'ingresosMes', label:'Ingresos por mes', mode:'anual' },
+        { id:'egresosMes', label:'Egresos por mes', mode:'anual' },
+        { id:'balanceMes', label:'Balance por mes', mode:'anual' },
+        { id:'ventasTipoPorMes', label:'Ventas por mes por tipo', mode:'anual' },
+      ];
+      const DEFAULT_BY_MODE_ = Object.freeze({
+        diario: 'ventasDia',
+        mensual: 'ventasMes',
+        anual: 'egresosMes',
+      });
+
+      let repMode_ = 'diario';
+
+      function showOnlyReports_(ids){
         const stack = byId('repStack');
         const sections = stack ? stack.querySelectorAll('.rep-section') : [];
-        const inDetail = !!reportId;
-        if(btnVolver) btnVolver.style.display = inDetail ? '' : 'none';
+        const keep = new Set((ids || []).filter(Boolean));
         sections.forEach(s => {
           const id = s.getAttribute('data-report');
-          s.style.display = (!inDetail || id === reportId) ? '' : 'none';
+          s.style.display = keep.has(id) ? '' : 'none';
+        });
+      }
+
+      function rebuildSelectForMode_(){
+        const sel = byId('repSelect');
+        if(!sel) return;
+        sel.innerHTML = '<option value=\"\" disabled selected hidden>Seleccionar...</option>';
+        const items = (repMode_ === 'todos') ? REPORTS_ : REPORTS_.filter(r => r.mode === repMode_);
+        items.forEach(r => {
+          const opt = document.createElement('option');
+          opt.value = r.id;
+          opt.textContent = r.label;
+          sel.appendChild(opt);
+        });
+      }
+
+      function showReportsForMode_(){
+        const ids = (repMode_ === 'todos')
+          ? REPORTS_.map(r => r.id)
+          : REPORTS_.filter(r => r.mode === repMode_).map(r => r.id);
+        showOnlyReports_(ids);
+      }
+
+      function applyMode_(mode){
+        repMode_ = String(mode || 'diario');
+        const selBox = byId('repSelectBox');
+        const sel = byId('repSelect');
+        const btnVolver = byId('btnVolver');
+
+        if(selBox) selBox.style.display = '';
+        rebuildSelectForMode_();
+        if(sel){
+          sel.value = '';
+          updateSelectPlaceholder_(sel);
+        }
+        if(btnVolver) btnVolver.style.display = 'none';
+        showReportsForMode_();
+      }
+
+      function onModeChange_(mode){
+        applyMode_(mode);
+      }
+
+      function setDetailView_(reportId){
+        const stack = byId('repStack');
+        const sections = stack ? stack.querySelectorAll('.rep-section') : [];
+        sections.forEach(s => {
+          const id = s.getAttribute('data-report');
+          s.style.display = (id === reportId) ? '' : 'none';
         });
       }
 
@@ -320,12 +442,22 @@
           sel.value = '';
           updateSelectPlaceholder_(sel);
         }
-        setDetailView_('');
+        const btnVolver = byId('btnVolver');
+        if(btnVolver) btnVolver.style.display = 'none';
+        showReportsForMode_();
       }
 
       function onSelectChange_(sel){
         updateSelectPlaceholder_(sel);
-        setDetailView_(sel.value || '');
+        const id = sel.value || '';
+        const btnVolver = byId('btnVolver');
+        if(!id){
+          if(btnVolver) btnVolver.style.display = 'none';
+          showReportsForMode_();
+          return;
+        }
+        if(btnVolver) btnVolver.style.display = '';
+        setDetailView_(id);
       }
 
       function renderAll_(){
@@ -337,8 +469,11 @@
         drawTable('tblIng', d.ingresosProducto || []);
         drawTable('tblEgr', d.egresosMes || []);
         drawTable('tblEgrCat', d.egresosCategoriaMes || []);
-        drawTable('tblStockSin', d.stockSin || []);
-        drawTable('tblStockBajo', d.stockBajo || []);
+        drawTable('tblIngMes', d.ingresosMes || []);
+        drawTable('tblBalMes', d.balanceMes || []);
+        drawTable('tblTipoPorMes', d.ventasTipoPorMes || []);
+        drawTable('tblStockNeg', d.stockNegativo || []);
+        drawTable('tblBalMercDia', d.balanceMercaderiaDia || []);
 
         // Gráficos
         drawPie_('chDia', d.ventasDia || [], 'Ventas del día');
@@ -348,10 +483,10 @@
         drawBar_('chIng', topN_(d.ingresosProducto || [], 12), 'Ingresos por producto (Top 12)');
         drawLine_('chEgrMes', d.egresosMes || [], 'Egresos por mes');
         drawBar_('chEgrCat', d.egresosCategoriaMes || [], 'Egresos del mes');
-        drawBar_('chStockBajo', d.stockBajo || [], 'Stock bajo');
-
-        const thEl = byId('stockTh');
-        if(thEl && typeof d.stockLowThreshold !== 'undefined') thEl.textContent = String(d.stockLowThreshold);
+        drawLine_('chIngMes', d.ingresosMes || [], 'Ingresos por mes');
+        drawLine_('chBalMes', d.balanceMes || [], 'Balance por mes');
+        drawLine_('chTipoPorMes', d.ventasTipoPorMes || [], 'Ventas por mes (por tipo)');
+        // (Se removió el reporte "Control de stock")
 
         // Balance: d.balance = [[headers],[values]]
         const bal = trimTable(d.balance || []);
@@ -373,7 +508,7 @@
       }
 
       cargar();
-      updateSelectPlaceholder_(byId('repSelect'));
+      applyMode_('todos');
     </script>
   </body>
 </html>

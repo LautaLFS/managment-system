@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= include('Styles'); ?>
+    <?!= include('ClientUtils'); ?>
+    <style>
+      body.fp-cmpmp .fp-btn{
+        min-height:44px;
+        padding:12px 16px;
+        border-radius:14px;
+        box-shadow:none;
+        font-weight:normal;
+      }
+      body.fp-cmpmp .fp-btn{
+        background:#f1f5f9;
+        border-color:#cbd5e1;
+        color:#0f172a;
+      }
+      body.fp-cmpmp .fp-btn:hover{ filter:brightness(0.98); border-color:#94a3b8; }
+
+      body.fp-cmpmp .fp-card{ border-radius:18px; }
+      body.fp-cmpmp .fp-table th{ font-weight:normal; }
+
+      .c-row{ display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
+      .c-field{ display:flex; flex-direction:column; gap:6px; min-width:160px; }
+      .c-field label{ font-size:12px; color:#64748b; }
+      .c-check{
+        display:flex;
+        align-items:center;
+        gap:8px;
+        min-height:42px;
+        padding:0 6px;
+        color:#0f172a;
+        font-size:13px;
+      }
+      .c-check input{ width:auto !important; padding:0 !important; }
+
+      .c-wrap{
+        margin-top:12px;
+        overflow:auto;
+        max-height:520px;
+        border:1px solid rgba(15,23,42,.08);
+        border-radius:14px;
+      }
+
+      .c-pill{
+        display:inline-block;
+        padding:4px 10px;
+        border-radius:999px;
+        font-size:12px;
+        border:1px solid rgba(15,23,42,.10);
+        background:rgba(15,23,42,.03);
+        color:#475569;
+      }
+      .c-pill.c-pend{ background:#ffedd5; border-color:#fdba74; color:#9a3412; }
+      .c-pill.c-ok{ background:#dcfce7; border-color:#86efac; color:#166534; }
+
+      a.c-link{ color:#1d4ed8; text-decoration:none; }
+      a.c-link:hover{ text-decoration:underline; }
+    </style>
+  </head>
+  <body class="fp-cmpmp">
+    <div class="fp-wrap">
+      <div class="fp-header">
+        <div>
+          <div class="fp-title">Comprobantes Mercado Pago</div>
+          <div class="fp-subtitle">Revisá pendientes y cargá el comprobante sin re-guardar la venta.</div>
+        </div>
+        <div class="fp-row">
+          <button class="fp-btn" type="button" onclick="cargar()">Actualizar</button>
+          <button class="fp-btn" type="button" onclick="google.script.host.close()">Cerrar</button>
+        </div>
+      </div>
+
+      <div class="fp-card">
+        <div class="c-row">
+          <div class="fp-help" style="margin:0">
+            Revisá pendientes o consultá el historial de comprobantes de Mercado Pago.
+          </div>
+        </div>
+
+        <div class="c-row" style="margin-top:10px">
+          <div class="c-field" style="min-width:280px; flex:1">
+            <label>Buscar cliente</label>
+            <input id="qCliente" type="text" placeholder="Nombre o ID" oninput="renderFromState_()">
+          </div>
+          <div class="c-field" style="min-width:240px">
+            <label>Vista</label>
+            <div class="c-check" style="gap:14px; flex-wrap:wrap">
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer">
+                <input type="radio" name="viewMode" value="pendientes" checked onchange="onViewModeChange_()">
+                <span>Pendientes</span>
+              </label>
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer">
+                <input type="radio" name="viewMode" value="historial" onchange="onViewModeChange_()">
+                <span>Historial</span>
+              </label>
+            </div>
+          </div>
+          <div class="c-field" style="min-width:180px">
+            <label>Resultado</label>
+            <div class="c-check" id="hint">-</div>
+          </div>
+        </div>
+
+        <div class="c-wrap">
+          <table class="fp-table" style="margin-top:0">
+            <thead>
+              <tr>
+                <th style="width:110px">Día</th>
+                <th>Cliente</th>
+                <th style="width:120px">Monto</th>
+                <th style="width:140px">Venta</th>
+                <th style="width:120px">Estado</th>
+                <th style="width:210px; text-align:right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Upload hidden -->
+    <form id="cmpForm" style="display:none">
+      <input type="hidden" id="cmpFileName" name="fileName" value="" />
+      <input type="file" id="cmpFile" name="myFile" accept="image/*,application/pdf" />
+    </form>
+
+    <div id="fpToast" class="fp-toast"><div class="m"></div></div>
+    <div id="fpOverlay" class="fp-overlay"><div class="fp-loader"></div></div>
+
+    <script>
+      let CURRENT_VENTA = '';
+      let ALL_ITEMS = [];
+      let VIEW_MODE = 'pendientes'; // 'pendientes' | 'historial'
+
+      function safeShow_(msg, type){
+        const m = String(msg || '');
+        try{
+          if(typeof showStatus === 'function') { showStatus(m, type || 'warn'); return; }
+        }catch(e){}
+        try{ alert(m); }catch(e){}
+      }
+      function safeLoading_(on){
+        try{
+          if(typeof setLoading === 'function') { setLoading(!!on); return; }
+        }catch(e){}
+        // Fallback mínimo si no está ClientUtils
+        try{
+          const o = document.getElementById('fpOverlay');
+          if(!o) return;
+          o.className = 'fp-overlay ' + (on ? 'fp-show' : '');
+        }catch(e){}
+      }
+      function callGs_(fn, args, onOk, onFail){
+        try{
+          const a = Array.isArray(args) ? args : [args];
+          const runner = google && google.script && google.script.run;
+          if(!runner) throw new Error('google.script.run no disponible');
+          runner
+            .withSuccessHandler(function(res){
+              // res puede ser {success,...} o algo crudo
+              if(res && typeof res.success !== 'undefined' && res.success === false){
+                safeShow_(res.message || 'Error', 'bad');
+                (onFail || function(){ })(res);
+                return;
+              }
+              (onOk || function(){ })(res);
+            })
+            .withFailureHandler(function(err){
+              safeShow_((err && err.message) ? err.message : String(err), 'bad');
+              (onFail || function(){ })(err);
+            })[fn](...a);
+        }catch(e){
+          safeShow_(e.message || String(e), 'bad');
+          (onFail || function(){ })(e);
+        }
+      }
+
+      function fmtVenta_(v){
+        const s = String(v || '');
+        return s.length > 16 ? (s.substring(0, 16) + '…') : s;
+      }
+
+      function openComprobante_(url){
+        const u = String(url || '');
+        if(!u || u === 'PENDIENTE'){
+          safeShow_('No hay comprobante cargado para abrir.', 'warn');
+          return;
+        }
+        try{ window.open(u, '_blank', 'noopener,noreferrer'); }catch(e){ /* ignore */ }
+      }
+
+      function onViewModeChange_(){
+        try{
+          const el = document.querySelector('input[name="viewMode"]:checked');
+          VIEW_MODE = el ? String(el.value || 'pendientes') : 'pendientes';
+        }catch(e){
+          VIEW_MODE = 'pendientes';
+        }
+        cargar();
+      }
+
+      function onUploadForVenta_(ventaId){
+        CURRENT_VENTA = String(ventaId || '');
+        const inp = document.getElementById('cmpFile');
+        if(inp) inp.click();
+      }
+
+      function bindUpload_(){
+        const inp = document.getElementById('cmpFile');
+        if(!inp || inp.dataset.bound) return;
+        inp.dataset.bound = '1';
+        inp.addEventListener('change', function(){
+          const f = inp.files && inp.files[0];
+          if(!f) return;
+          if(!CURRENT_VENTA){
+            showStatus('No se detectó la venta', 'bad');
+            inp.value = '';
+            return;
+          }
+          safeLoading_(true);
+          safeShow_('Subiendo comprobante…', 'warn');
+          const hiddenName = document.getElementById('cmpFileName');
+          if(hiddenName){
+            const safeOrig = String(f.name || 'archivo').replace(/[^\w.\-]+/g,'_');
+            hiddenName.value = 'comprobante_' + Date.now() + '_' + safeOrig;
+          }
+          const form = document.getElementById('cmpForm');
+          google.script.run
+            .withSuccessHandler(function(res){
+              if(!(res && res.success && res.data && res.data.url)){
+                safeLoading_(false);
+                inp.value = '';
+                safeShow_((res && res.message) ? res.message : 'Error subiendo comprobante', 'bad');
+                return;
+              }
+              const url = res.data.url;
+              callGs_('setComprobanteMercadoPago', [CURRENT_VENTA, url], function(){
+                safeLoading_(false);
+                inp.value = '';
+                CURRENT_VENTA = '';
+                safeShow_('Comprobante actualizado', 'ok');
+                cargar();
+              }, function(){
+                safeLoading_(false);
+                inp.value = '';
+              });
+            })
+            .withFailureHandler(function(err){
+              safeLoading_(false);
+              inp.value = '';
+              safeShow_((err && err.message) ? err.message : String(err), 'bad');
+            })
+            .uploadComprobanteForm(form);
+        });
+      }
+
+      function render_(items){
+        const tb = document.getElementById('rows');
+        if(!tb) return;
+        let html = '';
+        if(!items || !items.length){
+          html += '<tr><td colspan="6" style="color:#64748b">Sin datos</td></tr>';
+          tb.innerHTML = html;
+          return;
+        }
+
+        items.forEach(function(x){
+          const pend = String(x.Estado||'') === 'Pendiente';
+          const pillCls = pend ? 'c-pill c-pend' : 'c-pill c-ok';
+          const pillTxt = pend ? 'Pendiente' : 'Cargado';
+          const url = String(x.ComprobanteURL || '');
+          const hasUrl = !!(url && url !== 'PENDIENTE');
+
+          const venta = String(x.VentaID || '');
+          const ventaEsc = venta.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+          let acciones = '';
+          if (pend) {
+            acciones += `<button class="fp-btn" type="button" onclick="onUploadForVenta_('${ventaEsc}')">Subir</button>`;
+          }
+          if (hasUrl) {
+            if (acciones) acciones += '&nbsp;';
+            const urlEsc = url.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            acciones += `<button class="fp-btn" type="button" onclick="openComprobante_('${urlEsc}')">Ver comprobante</button>`;
+          }
+          if (!acciones) {
+            acciones = '<span style="color:#94a3b8">-</span>';
+          }
+
+          html += '<tr>';
+          html += '<td>'+String(x.Dia||'')+'</td>';
+          html += '<td>'+String(x.Cliente||'')+'</td>';
+          html += '<td style="white-space:nowrap">'+formatCurrency(Number(x.Monto||0))+'</td>';
+          html += '<td title="'+venta.replace(/"/g,'&quot;')+'">'+fmtVenta_(venta)+'</td>';
+          html += '<td><span class="'+pillCls+'">'+pillTxt+'</span></td>';
+          html += '<td style="text-align:right; white-space:nowrap">'+acciones+'</td>';
+          html += '</tr>';
+        });
+        tb.innerHTML = html;
+      }
+
+      function norm_(s){
+        return String(s || '').trim().toLowerCase();
+      }
+
+      function filterItemsByCliente_(items, q){
+        const qq = norm_(q);
+        if(!qq) return items || [];
+        return (items || []).filter(function(x){
+          const n = norm_(x && x.Cliente);
+          const id = norm_(x && x.ClienteID);
+          return (n && n.includes(qq)) || (id && id.includes(qq));
+        });
+      }
+
+      function renderFromState_(){
+        const q = document.getElementById('qCliente');
+        const hint = document.getElementById('hint');
+        const query = q ? q.value : '';
+        const filtered = filterItemsByCliente_(ALL_ITEMS, query);
+        render_(filtered);
+        if(hint){
+          const total = (ALL_ITEMS || []).length;
+          hint.textContent = 'Mostrando ' + filtered.length + ' de ' + total;
+        }
+      }
+
+      function cargar(){
+        try{
+          const filters = {
+            pendingOnly: (VIEW_MODE === 'pendientes'),
+            limit: (VIEW_MODE === 'pendientes') ? 500 : 1000
+          };
+          safeLoading_(true);
+          callGs_('listComprobantesMercadoPago', [filters], function(res){
+            safeLoading_(false);
+            const items = (res && res.data && res.data.items) ? res.data.items : [];
+            ALL_ITEMS = items || [];
+            renderFromState_();
+            const msg = (VIEW_MODE === 'pendientes')
+              ? (items.length ? ('Pendientes: ' + items.length) : 'Sin pendientes')
+              : (items.length ? ('Historial: ' + items.length) : 'Sin datos');
+            safeShow_(msg, items.length ? 'ok' : 'warn');
+          }, function(){
+            safeLoading_(false);
+          });
+        }catch(e){
+          safeLoading_(false);
+          safeShow_(e.message || String(e), 'bad');
+        }
+      }
+
+      (function init(){
+        try{
+          bindUpload_();
+          cargar();
+        }catch(e){
+          safeShow_('Error inicializando modal: ' + (e.message || String(e)), 'bad');
+        }
+      })();
+    </script>
+  </body>
+</html>
+
