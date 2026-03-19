@@ -2262,6 +2262,13 @@ function registrarCobroCuentaCorriente(data) {
     const cliRowIdx = fpFindRowIndexById_(cliT, clienteId, 0);
     if (cliRowIdx < 0) return fpFail_('Cliente no existe.');
 
+    const vehiculoId = fpTrim_(d.VehículoID ?? d.VehiculoID ?? d.vehiculoId ?? '');
+    if (vehiculoId) {
+      const vehT = fpGetTable_(FP_NAMED_RANGES.VEHICULOS).values;
+      const vehIdx = fpFindRowIndexById_(vehT, vehiculoId, 0);
+      if (vehIdx < 0) return fpFail_('Vehículo no existe.');
+    }
+
     const ccTable = fpGetTable_(FP_NAMED_RANGES.CUENTA_CORRIENTE);
     if (ccTable.range.getNumColumns() !== FP_HEADERS.CUENTA_CORRIENTE.length) throw new Error('CUENTA_CORRIENTE schema desactualizado');
 
@@ -2356,7 +2363,7 @@ function registrarCobroCuentaCorriente(data) {
     for (let i = 0; i < pagos.length; i++) {
       const p = pagos[i];
       const cmp = isMp_(p.FormaPago) ? (p.ComprobanteURL || 'PENDIENTE') : '';
-      const pagoRow = [dia, hora, refId, clienteId, '', p.FormaPago, fpToCcMoney_(p.Monto), cmp];
+      const pagoRow = [dia, hora, refId, clienteId, vehiculoId, p.FormaPago, fpToCcMoney_(p.Monto), cmp];
       fpWriteRowAt_(pagosTable.range, pagoIdxs[i], pagoRow);
 
       // Log comprobante si hay URL real (Mercado Pago)
@@ -2365,7 +2372,7 @@ function registrarCobroCuentaCorriente(data) {
           fpUpsertComprobanteByUrl_(p.ComprobanteURL, {
         dia,
         hora,
-            vehiculoId: '',
+            vehiculoId: vehiculoId || '',
         clienteId,
             productoId: 'Cobro',
             formaPago: 'Mercado Pago',

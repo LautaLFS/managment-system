@@ -35,6 +35,26 @@
       .fp-appbar .s{ font-size:32px; color:#64748b; margin-top:8px; }
       .fp-appbar .r{ display:flex; gap:8px; align-items:center; justify-content:space-between; }
 
+      /* Modal full-screen: Cobro c/corriente (ocupa 100% del viewport) */
+      .mob-cc-overlay{ position:fixed; inset:0; z-index:9999; display:flex; flex-direction:column; padding:0; overflow:hidden; background:#fff; }
+      .mob-cc-card{ background:#fff; width:100%; height:100%; max-width:none; max-height:none; border-radius:0; box-shadow:none; display:flex; flex-direction:column; overflow:hidden; }
+      .mob-cc-header{ padding:20px 20px 14px; flex-shrink:0; border-bottom:1px solid rgba(15,23,42,.08); }
+      .mob-cc-header .fp-title{ font-size:32px; }
+      .mob-cc-header .fp-help{ font-size:20px; }
+      .mob-cc-header .fp-btn{ min-height:56px; font-size:22px; padding:14px 20px; }
+      .mob-cc-body{ flex:1 1 auto; overflow:auto; padding:28px 20px; -webkit-overflow-scrolling:touch; }
+      .mob-cc-body .fp-field{ margin-top:26px; }
+      .mob-cc-body .fp-field:first-child{ margin-top:0; }
+      .mob-cc-body .fp-field label{ font-size:36px; font-weight:700; color:#0f172a; display:block; margin-bottom:12px; }
+      .mob-cc-body .fp-field input[type="text"]{ min-height:80px; font-size:32px; padding:18px 20px; border-radius:16px; width:100%; max-width:400px; box-sizing:border-box; }
+      .mob-cc-body .fp-field select{ min-height:80px; font-size:32px; padding:18px 20px; border-radius:16px; width:100%; max-width:400px; }
+      .mob-cc-body .fp-help{ font-size:28px; margin-top:10px; line-height:1.35; }
+      .mob-cc-body .fp-check-item{ font-size:28px; padding:14px 16px; }
+      .mob-cc-body .fp-check-item input[type="checkbox"]{ width:26px; height:26px; }
+      .mob-cc-body input[data-mob-mixto-m]{ min-height:60px; font-size:26px; padding:14px 16px; }
+      .mob-cc-actions{ flex:0 0 auto; display:flex; gap:14px; justify-content:flex-end; padding:22px 20px; border-top:1px solid rgba(15,23,42,.1); background:#fff; }
+      .mob-cc-actions .fp-btn{ min-height:60px; font-size:24px; padding:16px 22px; }
+
       .fp-content{
         flex: 1 1 auto;
         min-height:0;
@@ -322,7 +342,8 @@
           <div>
             <div class="t">Nueva venta</div>
           </div>
-          <div class="fp-row" style="gap:8px">
+          <div class="fp-row" style="gap:8px; flex-wrap:wrap">
+            <button class="fp-btn" type="button" onclick="openMobCobroModal()" style="padding:12px 14px; font-size:16px; min-height:48px">Cobro c/corriente</button>
             <button class="fp-btn" type="button" onclick="bootstrap(true)" style="padding:12px 14px; font-size:16px; min-height:48px">Actualizar</button>
           </div>
         </div>
@@ -448,6 +469,17 @@
         </div>
       </div>
     </div>
+    <div class="fp-overlay fp-ok-backdrop" id="cobroOkBackdrop" onclick="closeCobroOk_()">
+      <div class="fp-ok-card" onclick="event.stopPropagation()">
+        <div class="fp-ok-icon">✓</div>
+        <div class="fp-ok-title">Cobro registrado</div>
+        <div class="fp-ok-sub" id="cobroOkMonto"></div>
+        <div class="fp-ok-note" id="cobroOkSaldo"></div>
+        <div id="cobroOkPend" style="display:none">
+          <span class="fp-ok-badge-warn">Comprobante pendiente</span>
+        </div>
+      </div>
+    </div>
     <div class="fp-overlay" id="montoModal" style="display:none; align-items:flex-start; justify-content:center; padding:18px; overflow:auto">
       <div class="fp-panel" style="width:100%; max-width:720px; max-height:calc(100vh - 36px); overflow:auto">
         <div class="fp-row" style="justify-content:space-between; align-items:center">
@@ -462,6 +494,67 @@
         <div class="fp-row" style="margin-top:14px; gap:12px; justify-content:flex-end">
           <button class="fp-btn" type="button" onclick="resetMontos()">Reparto automático</button>
           <button class="fp-btn fp-btn-primary" id="montoApplyBtn" type="button" onclick="applyMontoModal()" disabled>Aplicar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal full-screen: Cobro cuenta corriente -->
+    <div class="fp-overlay mob-cc-overlay" id="mobCcBackdrop" style="display:none">
+      <div class="mob-cc-card">
+        <div class="fp-row mob-cc-header" style="justify-content:space-between; align-items:center; margin-bottom:0">
+          <div>
+            <div class="fp-title" style="font-size:22px">Cobro cuenta corriente</div>
+            <div class="fp-help" style="margin-top:4px">Registrar un pago que descuenta del saldo del cliente.</div>
+          </div>
+          <button class="fp-btn" type="button" onclick="closeMobCobroModal()">Cerrar</button>
+        </div>
+        <div class="mob-cc-body">
+          <div id="mobCcVehiculoWrap" class="fp-field" style="display:none">
+            <label>Vehículo</label>
+            <select id="mobCcVehiculo" class="fp-empty"></select>
+          </div>
+          <div class="fp-field">
+            <label>Cliente</label>
+            <select id="mobCcCliente"></select>
+            <div id="mobCcDebe" class="fp-help" style="margin-top:8px; color:#b91c1c; font-weight:600; display:none"></div>
+          </div>
+          <div class="fp-field">
+            <label>Monto</label>
+            <input id="mobCcMonto" type="text" inputmode="decimal" placeholder="$0,00">
+          </div>
+          <div class="fp-field">
+            <label>Forma de pago</label>
+            <select id="mobCcFormaPago">
+              <option value="Efectivo">Efectivo</option>
+              <option value="Mercado Pago">Mercado Pago</option>
+              <option value="Cheque">Cheque</option>
+              <option value="Mixto">Mixto</option>
+            </select>
+          </div>
+          <div id="mobCcMixtoBox" class="fp-field" style="display:none">
+            <div class="fp-help">Seleccioná métodos (mínimo 2) y asigná montos. La suma debe igualar el total.</div>
+            <div id="mobCcMixtoChecks" style="display:flex; flex-wrap:wrap; gap:12px; margin-top:12px"></div>
+            <div id="mobCcMixtoMontos" style="display:flex; flex-direction:column; gap:12px; margin-top:12px"></div>
+            <div class="fp-row" style="gap:12px; margin-top:14px; align-items:center; flex-wrap:wrap">
+              <button class="fp-btn" type="button" onclick="mobCcAutoSplit()">Reparto automático</button>
+              <span class="fp-help" id="mobCcMixtoHint" style="margin-top:0; color:#b91c1c"></span>
+            </div>
+          </div>
+          <div id="mobCcMpBox" class="fp-field" style="display:none">
+            <label>Comprobante Mercado Pago</label>
+            <div class="fp-row" style="gap:10px; align-items:center; flex-wrap:wrap; margin-top:8px">
+              <button class="fp-btn" id="mobCcMpUploadBtn" type="button" onclick="mobCcTriggerComprobante()">Subir comprobante</button>
+              <span class="fp-badge" id="mobCcMpStatus">Sin comprobante</span>
+            </div>
+            <form id="mobCcCmpForm" style="display:none">
+              <input type="hidden" id="mobCcCmpFileName" name="fileName" value="" />
+              <input type="file" id="mobCcCmpFile" name="myFile" accept="image/*,application/pdf" />
+            </form>
+          </div>
+        </div>
+        <div class="mob-cc-actions">
+          <button class="fp-btn" type="button" onclick="closeMobCobroModal()">Cancelar</button>
+          <button class="fp-btn fp-btn-primary" id="mobCcSave" type="button" onclick="saveMobCobro()">Guardar cobro</button>
         </div>
       </div>
     </div>
@@ -493,6 +586,7 @@
       let manualPagos = null; // null => reparto automático; o [{FormaPago, Monto}]
       let allowNegativeStock = true;
       let CC_SALDO_BY_CLIENTE = {}; // ClienteID -> saldo (number)
+      let MOB_CC_COMPROBANTE_URL = ''; // comprobante MP para cobro c/c desde modal
 
       function opt(value, label){
         const o = document.createElement('option');
@@ -1358,6 +1452,333 @@
         if(b) b.style.display = 'none';
         try{ if(__ventaOkTimer) clearTimeout(__ventaOkTimer); }catch(e){}
         __ventaOkTimer = null;
+      }
+
+      let __cobroOkTimer = null;
+      function showCobroOk_(x){
+        const b = byId('cobroOkBackdrop');
+        const m = byId('cobroOkMonto');
+        const s = byId('cobroOkSaldo');
+        const p = byId('cobroOkPend');
+        if(!b || !m || !s) return;
+        const monto = x && typeof x.monto !== 'undefined' ? Number(x.monto) : 0;
+        const nombre = (x && x.clienteNombre) ? String(x.clienteNombre) : 'Cliente';
+        const saldo = x && typeof x.saldo !== 'undefined' ? Number(x.saldo) : 0;
+        const pend = !!(x && x.pendiente);
+        m.textContent = 'Monto cobrado: ' + formatCurrency(Number.isFinite(monto) ? monto : 0);
+        var saldoTxt = '';
+        if(saldo > 0.0001){
+          saldoTxt = nombre + ' — Cuenta corriente (debe): ' + formatCurrency(saldo);
+        } else if(saldo < -0.0001){
+          saldoTxt = nombre + ' — Saldo a favor: ' + formatCurrency(Math.abs(saldo));
+        } else {
+          saldoTxt = nombre + ' — Sin deuda en cuenta corriente.';
+        }
+        s.textContent = 'Después del pago: ' + saldoTxt;
+        if(p) p.style.display = pend ? '' : 'none';
+        b.style.display = 'flex';
+        try{ if(__cobroOkTimer) clearTimeout(__cobroOkTimer); }catch(e){}
+        __cobroOkTimer = setTimeout(function(){ closeCobroOk_(); }, 5000);
+      }
+      function closeCobroOk_(){
+        const b = byId('cobroOkBackdrop');
+        if(b) b.style.display = 'none';
+        try{ if(__cobroOkTimer) clearTimeout(__cobroOkTimer); }catch(e){}
+        __cobroOkTimer = null;
+      }
+
+      // --- Cobro cuenta corriente (modal desde Nueva venta) ---
+      function mobCcParseMoney(v){
+        const s = String(v || '').trim().replace(/,/g,'.').replace(/[^\d.]/g,'');
+        if(!s) return 0;
+        const n = Number(s);
+        return Number.isFinite(n) ? Math.round(n*100)/100 : 0;
+      }
+      function resolveMobCcVehiculoId_(){
+        var main = String(byId('vehiculo') && byId('vehiculo').value ? byId('vehiculo').value : '').trim();
+        if(main) return main;
+        return String(byId('mobCcVehiculo') && byId('mobCcVehiculo').value ? byId('mobCcVehiculo').value : '').trim();
+      }
+      function mobCcSyncVehiculoUi_(){
+        var wrap = byId('mobCcVehiculoWrap');
+        var vsel = byId('mobCcVehiculo');
+        if(!wrap || !vsel) return;
+        var mainV = String(byId('vehiculo') && byId('vehiculo').value ? byId('vehiculo').value : '').trim();
+        if(mainV){
+          wrap.style.display = 'none';
+          vsel.value = '';
+          vsel.classList.add('fp-empty');
+        } else {
+          wrap.style.display = '';
+          if(!vsel.dataset.filled){
+            vsel.dataset.filled = '1';
+            vsel.innerHTML = '';
+            vsel.appendChild(opt('', 'Seleccionar vehículo…'));
+            (BOOT.vehiculos || []).forEach(function(v){
+              if(!v || !v.ID) return;
+              var lbl = String(v.Placa || v.ID) + (v.Modelo ? ' - ' + v.Modelo : '');
+              vsel.appendChild(opt(v.ID, lbl));
+            });
+          }
+          vsel.value = '';
+          vsel.classList.add('fp-empty');
+        }
+      }
+      function openMobCobroModal(){
+        const b = byId('mobCcBackdrop');
+        if(!b) return;
+        byId('mobCcMonto').value = '';
+        try{ byId('mobCcFormaPago').value = 'Efectivo'; }catch(e){}
+        MOB_CC_COMPROBANTE_URL = '';
+        mobCcSetMpLoaded_(false);
+        mobCcResetMixto_();
+        mobCcUpdateMpBox_();
+        mobCcUpdateMixtoBox_();
+        try{ byId('mobCcSave').disabled = true; }catch(e){}
+        const sel = byId('mobCcCliente');
+        sel.innerHTML = '';
+        (BOOT.clientes || []).forEach(function(c){
+          if(!c || !c.ID) return;
+          sel.appendChild(opt(c.ID, c.Nombre || c.ID));
+        });
+        var preselect = (byId('cliente') && byId('cliente').value) ? byId('cliente').value : '';
+        if(preselect) try{ sel.value = preselect; }catch(e){}
+        mobCcUpdateDebe_();
+        mobCcSyncVehiculoUi_();
+        b.style.display = 'flex';
+        if(!byId('mobCcFormaPago').dataset.bound){
+          byId('mobCcFormaPago').dataset.bound = '1';
+          byId('mobCcFormaPago').addEventListener('change', function(){ mobCcUpdateMixtoBox_(); mobCcUpdateMpBox_(); mobCcValidate_(); updateMobCcSaveState_(); });
+        }
+        if(!byId('mobCcCliente').dataset.bound){
+          byId('mobCcCliente').dataset.bound = '1';
+          byId('mobCcCliente').addEventListener('change', function(){ mobCcUpdateDebe_(); updateMobCcSaveState_(); });
+        }
+        if(!byId('mobCcVehiculo').dataset.bound){
+          byId('mobCcVehiculo').dataset.bound = '1';
+          byId('mobCcVehiculo').addEventListener('change', function(){
+            var el = byId('mobCcVehiculo');
+            if(el) el.classList.toggle('fp-empty', !el.value);
+            updateMobCcSaveState_();
+          });
+        }
+        byId('mobCcMonto').oninput = function(){ if(typeof sanitizeMoneyInput_ === 'function') sanitizeMoneyInput_(this); mobCcValidate_(); updateMobCcSaveState_(); };
+        mobCcBindCmpFile_();
+        if(!byId('vehiculo').dataset.mobCcBound){
+          byId('vehiculo').dataset.mobCcBound = '1';
+          byId('vehiculo').addEventListener('change', function(){
+            try{
+              if(byId('mobCcBackdrop') && byId('mobCcBackdrop').style.display !== 'none'){
+                mobCcSyncVehiculoUi_();
+                updateMobCcSaveState_();
+              }
+            }catch(e){}
+          });
+        }
+        updateMobCcSaveState_();
+      }
+      function closeMobCobroModal(){
+        byId('mobCcBackdrop').style.display = 'none';
+      }
+      function mobCcUpdateDebe_(){
+        const el = byId('mobCcDebe');
+        if(!el) return;
+        const cid = String(byId('mobCcCliente').value || '').trim();
+        if(!cid){ el.style.display = 'none'; return; }
+        const s = Number(CC_SALDO_BY_CLIENTE[cid] != null ? CC_SALDO_BY_CLIENTE[cid] : 0);
+        if(s > 0.0001){ el.style.display = ''; el.textContent = 'Cuenta corriente (debe): ' + formatCurrency(s); }
+        else{ el.style.display = 'none'; }
+      }
+      function isMobCcMixto_(v){ return String(v||'').trim().toLowerCase() === 'mixto'; }
+      function isMobCcMp_(v){ var s=String(v||'').toLowerCase().replace(/\s+/g,''); return s==='mercadopago'||s==='mp'; }
+      function getMobCcSelectedMethods_(){
+        var fp = String(byId('mobCcFormaPago').value||'').trim();
+        if(!isMobCcMixto_(fp)) return [fp].filter(Boolean);
+        var ch = document.querySelectorAll('input[name="mobCcMixtoPay"]:checked');
+        return Array.from(ch).map(function(x){ return String(x.value||'').trim(); }).filter(Boolean);
+      }
+      function mobCcUpdateMixtoBox_(){
+        var fp = String(byId('mobCcFormaPago').value||'').trim();
+        var box = byId('mobCcMixtoBox');
+        box.style.display = isMobCcMixto_(fp) ? '' : 'none';
+        if(!isMobCcMixto_(fp)) return;
+        var ck = byId('mobCcMixtoChecks');
+        if(ck && !ck.dataset.ready){
+          ck.dataset.ready = '1';
+          ck.innerHTML = '';
+          ['Efectivo','Cheque','Mercado Pago'].forEach(function(m){
+            var lab = document.createElement('label');
+            lab.className = 'fp-check-item';
+            lab.innerHTML = '<input type="checkbox" name="mobCcMixtoPay" value="'+m+'"> <span>'+m+'</span>';
+            ck.appendChild(lab);
+          });
+          var eff = ck.querySelector('input[value="Efectivo"]'); var mp = ck.querySelector('input[value="Mercado Pago"]');
+          if(eff) eff.checked = true; if(mp) mp.checked = true;
+          ck.querySelectorAll('input[name="mobCcMixtoPay"]').forEach(function(ch){
+            ch.addEventListener('change', function(){ mobCcRenderMixtoMontos_(); mobCcUpdateMpBox_(); mobCcValidate_(); });
+          });
+        }
+        mobCcRenderMixtoMontos_();
+      }
+      function mobCcResetMixto_(){
+        var ck = byId('mobCcMixtoChecks'); if(ck){ ck.dataset.ready = ''; ck.innerHTML = ''; }
+        var mm = byId('mobCcMixtoMontos'); if(mm) mm.innerHTML = '';
+        var h = byId('mobCcMixtoHint'); if(h) h.textContent = '';
+      }
+      function mobCcRenderMixtoMontos_(){
+        var box = byId('mobCcMixtoMontos'); if(!box) return;
+        var methods = getMobCcSelectedMethods_();
+        box.innerHTML = '';
+        methods.forEach(function(m){
+          var wrap = document.createElement('div');
+          wrap.className = 'fp-row';
+          wrap.style.gap = '10px'; wrap.style.alignItems = 'center';
+          wrap.innerHTML = '<div style="flex:1; color:#0f172a">'+escapeHtml_(m)+'</div><input type="text" inputmode="decimal" class="fp-input" style="width:140px; min-height:42px; border-radius:12px" placeholder="$0,00" data-mob-mixto-m="'+escapeHtml_(m)+'" oninput="if(typeof sanitizeMoneyInput_===\'function\')sanitizeMoneyInput_(this); mobCcValidate_()">';
+          box.appendChild(wrap);
+        });
+      }
+      function mobCcAutoSplit(){
+        if(typeof sanitizeMoneyInput_ === 'function') sanitizeMoneyInput_(byId('mobCcMonto'));
+        var total = mobCcParseMoney(byId('mobCcMonto').value);
+        var methods = getMobCcSelectedMethods_();
+        if(total <= 0){ showStatus('Ingresá el monto total primero', 'warn'); return; }
+        if(methods.length < 2){ showStatus('En Mixto, seleccioná al menos dos métodos', 'warn'); return; }
+        var cents = Math.round(total * 100);
+        var base = Math.floor(cents / methods.length);
+        var extra = cents - base * methods.length;
+        var inputs = document.querySelectorAll('input[data-mob-mixto-m]');
+        methods.forEach(function(m, idx){
+          var inp = Array.from(inputs).find(function(x){ return x.getAttribute('data-mob-mixto-m') === m; });
+          if(inp){ var c = base + (idx < extra ? 1 : 0); inp.value = (c/100).toFixed(2); }
+        });
+        mobCcValidate_();
+      }
+      function computeMobCcPagos_(){
+        if(typeof sanitizeMoneyInput_ === 'function') sanitizeMoneyInput_(byId('mobCcMonto'));
+        var total = mobCcParseMoney(byId('mobCcMonto').value);
+        var fp = String(byId('mobCcFormaPago').value||'').trim();
+        var methods = getMobCcSelectedMethods_();
+        if(!total || total <= 0) return { ok:false, msg:'Ingresá un monto válido', pagos:[] };
+        if(!fp) return { ok:false, msg:'Seleccioná una forma de pago', pagos:[] };
+        if(!isMobCcMixto_(fp)){
+          return { ok:true, pagos:[{ FormaPago: fp, Monto: total, ComprobanteURL: isMobCcMp_(fp) ? (MOB_CC_COMPROBANTE_URL||'') : '' }] };
+        }
+        if(methods.length < 2) return { ok:false, msg:'En Mixto, seleccioná al menos dos métodos', pagos:[] };
+        var pagos = [];
+        var inputs = document.querySelectorAll('input[data-mob-mixto-m]');
+        var sum = 0;
+        methods.forEach(function(m){
+          var inp = Array.from(inputs).find(function(x){ return x.getAttribute('data-mob-mixto-m') === m; });
+          var v = inp ? mobCcParseMoney(inp.value) : 0;
+          if(!v || v <= 0) throw new Error('Monto de "'+m+'" debe ser mayor a 0');
+          sum += v;
+          pagos.push({ FormaPago: m, Monto: v, ComprobanteURL: isMobCcMp_(m) ? (MOB_CC_COMPROBANTE_URL||'') : '' });
+        });
+        sum = Math.round(sum*100)/100;
+        if(Math.abs(sum - total) > 0.01) return { ok:false, msg:'La suma de pagos debe igualar el total', pagos:[] };
+        return { ok:true, pagos: pagos };
+      }
+      function mobCcValidate_(){
+        var hint = byId('mobCcMixtoHint');
+        var fp = String(byId('mobCcFormaPago').value||'').trim();
+        if(!isMobCcMixto_(fp)){ if(hint) hint.textContent = ''; updateMobCcSaveState_(); return true; }
+        try{ var r = computeMobCcPagos_(); if(hint) hint.textContent = r.ok ? '' : (r.msg||''); updateMobCcSaveState_(); return r.ok; }catch(e){ if(hint) hint.textContent = e.message||'Datos inválidos'; updateMobCcSaveState_(); return false; }
+      }
+      function updateMobCcSaveState_(){
+        var btn = byId('mobCcSave');
+        if(!btn) return;
+        var cid = String(byId('mobCcCliente').value||'').trim();
+        if(!cid){ btn.disabled = true; return; }
+        var vid = resolveMobCcVehiculoId_();
+        if(!vid){ btn.disabled = true; return; }
+        if(typeof sanitizeMoneyInput_ === 'function') sanitizeMoneyInput_(byId('mobCcMonto'));
+        var monto = mobCcParseMoney(byId('mobCcMonto').value);
+        if(!monto || monto <= 0){ btn.disabled = true; return; }
+        var fp = String(byId('mobCcFormaPago').value||'').trim();
+        if(isMobCcMixto_(fp)){
+          try{ var r = computeMobCcPagos_(); btn.disabled = !r.ok; }catch(e){ btn.disabled = true; }
+        } else {
+          btn.disabled = false;
+        }
+      }
+      function mobCcUpdateMpBox_(){
+        var methods = getMobCcSelectedMethods_();
+        var show = methods.some(isMobCcMp_);
+        byId('mobCcMpBox').style.display = show ? '' : 'none';
+      }
+      function mobCcSetMpLoaded_(loaded){
+        var st = byId('mobCcMpStatus');
+        if(st){ st.textContent = loaded ? 'Comprobante cargado' : 'Sin comprobante'; st.style.background = loaded ? '#dcfce7' : ''; st.style.borderColor = loaded ? '#86efac' : ''; }
+      }
+      function mobCcTriggerComprobante(){ byId('mobCcCmpFile').click(); }
+      function mobCcBindCmpFile_(){
+        var inp = byId('mobCcCmpFile');
+        if(!inp || inp.dataset.bound) return;
+        inp.dataset.bound = '1';
+        inp.addEventListener('change', function(){
+          var f = inp.files && inp.files[0];
+          if(!f) return;
+          if(!getMobCcSelectedMethods_().some(isMobCcMp_)){ showStatus('Seleccioná Mercado Pago para cargar comprobante', 'warn'); inp.value = ''; return; }
+          setLoading(true);
+          showStatus('Subiendo comprobante…', 'warn');
+          var form = byId('mobCcCmpForm');
+          var hidden = byId('mobCcCmpFileName');
+          if(hidden) hidden.value = 'cobro_cc_' + Date.now() + '_' + String(f.name||'archivo').replace(/[^\w.\-]+/g,'_');
+          google.script.run.withSuccessHandler(function(res){
+            setLoading(false);
+            inp.value = '';
+            if(res && res.success && res.data && res.data.url){ MOB_CC_COMPROBANTE_URL = res.data.url; mobCcSetMpLoaded_(true); showStatus('Comprobante cargado', 'ok'); }
+            else{ showStatus((res && res.message) || 'Error subiendo comprobante', 'bad'); }
+          }).withFailureHandler(function(err){
+            setLoading(false);
+            inp.value = '';
+            showStatus((err && err.message) || String(err), 'bad');
+          }).uploadComprobanteForm(form);
+        });
+      }
+      function saveMobCobro(){
+        var cid = byId('mobCcCliente').value;
+        var vid = resolveMobCcVehiculoId_();
+        var fp = String(byId('mobCcFormaPago').value||'').trim();
+        if(!cid){ showStatus('Seleccioná un cliente', 'bad'); return; }
+        if(!vid){ showStatus('Seleccioná un vehículo (pantalla principal o en este formulario)', 'bad'); return; }
+        var r;
+        try{ r = computeMobCcPagos_(); }catch(e){ r = { ok:false, msg: e.message || 'Datos inválidos', pagos:[] }; }
+        if(!r.ok){ showStatus(r.msg || 'Datos inválidos', 'bad'); return; }
+        byId('mobCcSave').disabled = true;
+        setLoading(true);
+        var cli = getCliente(cid);
+        var nombreCli = cli && cli.Nombre ? String(cli.Nombre) : cid;
+        var montoCobro = mobCcParseMoney(byId('mobCcMonto').value);
+        var pendMp = false;
+        (r.pagos || []).forEach(function(p){
+          if(isMercadoPago_(p.FormaPago) && !String(p.ComprobanteURL || '').trim()) pendMp = true;
+        });
+        runGs('registrarCobroCuentaCorriente', [{
+          ClienteID: cid,
+          VehiculoID: vid,
+          Monto: montoCobro,
+          FormaPago: fp,
+          Pagos: r.pagos
+        }], function(){
+          setLoading(false);
+          byId('mobCcSave').disabled = false;
+          closeMobCobroModal();
+          runGs('listSaldosCuentaCorriente', [], function(res){
+            if(res && res.data) BOOT.saldosCc = res.data;
+            rebuildCcSaldoIndex_();
+            updateCcSaldoUI_();
+            var saldoDesp = Number(CC_SALDO_BY_CLIENTE[cid] != null ? CC_SALDO_BY_CLIENTE[cid] : 0);
+            showCobroOk_({ monto: montoCobro, clienteNombre: nombreCli, saldo: saldoDesp, pendiente: pendMp });
+          }, function(){
+            rebuildCcSaldoIndex_();
+            updateCcSaldoUI_();
+            showCobroOk_({ monto: montoCobro, clienteNombre: nombreCli, saldo: 0, pendiente: pendMp });
+          });
+        }, function(){
+          setLoading(false);
+          byId('mobCcSave').disabled = false;
+        });
       }
 
       function maybeShowDebug_(){
