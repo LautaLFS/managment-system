@@ -3444,6 +3444,10 @@ function fpDefaultReportesSnapshot_() {
         label: 'del año'
       }
     },
+    ventasPorRepartidorPago: {
+      dia: [['Repartidor', 'Efectivo', 'Mercado Pago', 'Cuenta corriente', 'Total'], ['Sin datos', 0, 0, 0, 0]],
+      mes: [['Repartidor', 'Efectivo', 'Mercado Pago', 'Cuenta corriente', 'Total'], ['Sin datos', 0, 0, 0, 0]],
+    },
   };
 }
 
@@ -3477,9 +3481,33 @@ function fpComputeReportesSnapshot_() {
     }
   } catch (e) {}
 
+  // Mapa VehículoID -> nombre repartidor (para reporte por repartidor por forma de pago)
+  const repartidorByVehiculoId = new Map();
+  try {
+    const vendedores = new Map(); // ID -> Nombre
+    const tv = fpGetTable_(FP_NAMED_RANGES.VENDEDORES).values;
+    for (let i = 1; i < tv.length; i++) {
+      const id = fpTrim_(tv[i][0]);
+      const nombre = fpTrim_(tv[i][1]);
+      if (id && nombre) vendedores.set(id, nombre);
+    }
+    const tveh = fpGetTable_(FP_NAMED_RANGES.VEHICULOS).values;
+    const colVendedorId = (tveh[0] || []).length >= 4 ? 3 : -1; // VendedorID col
+    for (let i = 1; i < tveh.length; i++) {
+      const vehId = fpTrim_(tveh[i][0]);
+      if (!vehId) continue;
+      const repNombre = colVendedorId >= 0 && tveh[i][colVendedorId]
+        ? (vendedores.get(fpTrim_(tveh[i][colVendedorId])) || fpTrim_(tveh[i][colVendedorId]) || 'Sin repartidor')
+        : (fpTrim_(tveh[i][1]) || vehId); // fallback: placa o ID
+      repartidorByVehiculoId.set(vehId, repNombre);
+    }
+  } catch (e2) {}
+
   // Mapas
   const ventasDiaPago = new Map();  // formaPago -> total
   const ventasMesPago = new Map();  // formaPago -> total
+  const ventasDiaPorRepartidorPago = new Map(); // repartidorNombre -> Map(formaPago -> monto)
+  const ventasMesPorRepartidorPago = new Map();
   const ventasDiaTipo = new Map(); // minorista/mayorista/especial/lista -> total
   const ventasMesTipo = new Map(); // minorista/mayorista/especial/lista -> total
   const ingresosProd = new Map();   // productoId -> total
@@ -3521,6 +3549,10 @@ function fpComputeReportesSnapshot_() {
       if (dia === today) {
         ventasDiaPago.set(formaPago, (ventasDiaPago.get(formaPago) || 0) + monto);
         if (!isCc && !excluirDelBalance) ingresosDiaTotal += monto;
+        const rep = repartidorByVehiculoId.get(fpTrim_(p[i][4] || '')) || 'Sin asignar';
+        let mapDia = ventasDiaPorRepartidorPago.get(rep);
+        if (!mapDia) { mapDia = new Map(); ventasDiaPorRepartidorPago.set(rep, mapDia); }
+        mapDia.set(formaPago, (mapDia.get(formaPago) || 0) + monto);
       }
       const mk = dia.substring(3, 10);
       const yearStr = dia.substring(6, 10);
@@ -3529,6 +3561,10 @@ function fpComputeReportesSnapshot_() {
         // Cuenta corriente: es venta/deuda, no un ingreso cobrado
         // Mercado Pago sin comprobante: no se cuenta hasta que se cargue el comprobante
         if (!isCc && !excluirDelBalance) ingresosMesTotal += monto;
+        const rep = repartidorByVehiculoId.get(fpTrim_(p[i][4] || '')) || 'Sin asignar';
+        let mapMes = ventasMesPorRepartidorPago.get(rep);
+        if (!mapMes) { mapMes = new Map(); ventasMesPorRepartidorPago.set(rep, mapMes); }
+        mapMes.set(formaPago, (mapMes.get(formaPago) || 0) + monto);
       }
       if (yearStr === yearKey && !isCc && !excluirDelBalance) {
         ingresosAnioTotal += monto;
@@ -3547,15 +3583,22 @@ function fpComputeReportesSnapshot_() {
         const isCc = isCuentaCorriente_(formaPago);
         const total = fpToNumber_(v[i][8], 0);
         const yearStr = dia.substring(6, 10);
+      const rep = repartidorByVehiculoId.get(fpTrim_(v[i][2] || '')) || 'Sin asignar';
 
       if (dia === today) {
         ventasDiaPago.set(formaPago, (ventasDiaPago.get(formaPago) || 0) + total);
         if (!isCc) ingresosDiaTotal += total;
+        let mapDia = ventasDiaPorRepartidorPago.get(rep);
+        if (!mapDia) { mapDia = new Map(); ventasDiaPorRepartidorPago.set(rep, mapDia); }
+        mapDia.set(formaPago, (mapDia.get(formaPago) || 0) + total);
       }
         const mk = dia.substring(3, 10);
       if (mk === monthKey) {
         ventasMesPago.set(formaPago, (ventasMesPago.get(formaPago) || 0) + total);
         if (!isCc) ingresosMesTotal += total;
+        let mapMes = ventasMesPorRepartidorPago.get(rep);
+        if (!mapMes) { mapMes = new Map(); ventasMesPorRepartidorPago.set(rep, mapMes); }
+        mapMes.set(formaPago, (mapMes.get(formaPago) || 0) + total);
         }
       if (yearStr === yearKey && !isCc) {
         ingresosAnioTotal += total;
@@ -3713,6 +3756,29 @@ function fpComputeReportesSnapshot_() {
   } else {
     ventasMes.push(['Sin datos', 0]);
   }
+
+  // Tablas: ventas por repartidor desglosadas por forma de pago (día y mes)
+  const paymentMethodsOrder = fpGetPaymentMethods_();
+  const buildRepartidorPagoTable_ = (mapRepPago) => {
+    const header = ['Repartidor'].concat(paymentMethodsOrder).concat(['Total']);
+    const rows = [];
+    mapRepPago.forEach((fpMap, rep) => {
+      let total = 0;
+      const cells = [rep];
+      paymentMethodsOrder.forEach((fp) => {
+        const val = fpMap.get(fp) || 0;
+        total += val;
+        cells.push(val);
+      });
+      cells.push(total);
+      rows.push({ rep, cells, total });
+    });
+    rows.sort((a, b) => b.total - a.total);
+    if (rows.length === 0) return [header, ['Sin datos'].concat(paymentMethodsOrder.map(() => 0)).concat([0])];
+    return [header].concat(rows.map((r) => r.cells));
+  };
+  const ventasPorRepartidorPagoDia = buildRepartidorPagoTable_(ventasDiaPorRepartidorPago);
+  const ventasPorRepartidorPagoMes = buildRepartidorPagoTable_(ventasMesPorRepartidorPago);
 
   const ventasTipoDia = [['Tipo de venta', 'Total']];
   if (ventasDiaTipo.size) {
@@ -3936,6 +4002,7 @@ function fpComputeReportesSnapshot_() {
     ventasMes,
     ventasTipoDia,
     ventasTipoMes,
+    ventasPorRepartidorPago: { dia: ventasPorRepartidorPagoDia, mes: ventasPorRepartidorPagoMes },
     ingresosProducto,
     egresosMes,
     ingresosMes,

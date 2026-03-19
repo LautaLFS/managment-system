@@ -649,9 +649,15 @@
         CART.forEach(function(it){
           const prod = getProducto(it.ProductoID);
           const name = prod ? String(prod.Nombre||it.ProductoID) : it.ProductoID;
-          const line = name + ' × ' + String(it.Cantidad || 0);
-          html += '<div class="fp-row" style="justify-content:space-between; gap:10px; border:1px solid rgba(15,23,42,.10); border-radius:16px; padding:12px">';
-          html += '<div style="font-weight:900; font-size:28px; color:#0f172a">'+line+'</div>';
+          const cant = Number(it.Cantidad || 0);
+          const pu = prod ? getPrecioUnit_(prod) : 0;
+          const tot = money_(pu * cant);
+          const line = name + ' × ' + String(cant);
+          html += '<div class="fp-row" style="justify-content:space-between; align-items:center; gap:10px; border:1px solid rgba(15,23,42,.10); border-radius:16px; padding:12px">';
+          html += '<div style="flex:1; min-width:0">';
+          html += '<div style="font-weight:900; font-size:28px; color:#0f172a">'+escapeHtml_(line)+'</div>';
+          html += '<div style="font-size:22px; color:#64748b; margin-top:4px">'+escapeHtml_(formatCurrency(pu))+' × '+String(cant)+' = <strong style="color:#0f172a">'+escapeHtml_(formatCurrency(tot))+'</strong></div>';
+          html += '</div>';
           html += '<button class="fp-btn" type="button" onclick="removeItem(\''+String(it.ProductoID).replace(/'/g,'\\\'')+'\')">Quitar</button>';
           html += '</div>';
         });

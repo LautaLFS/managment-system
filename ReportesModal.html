@@ -180,6 +180,12 @@
           <div id="chMes" class="rep-chart"></div>
         </div>
 
+        <div class="fp-card rep-section" data-report="ventasPorRepartidorPago">
+          <div class="fp-title" style="font-size:14px">Ventas por repartidor desglosadas por forma de pago</div>
+          <div class="fp-help" style="margin-top:6px">Cuánto vendió cada repartidor en Efectivo, Mercado Pago, Cuenta corriente, etc.</div>
+          <div id="tblRepartidorPago" style="margin-top:8px"></div>
+        </div>
+
         <div class="fp-card rep-section" data-report="ventasTipoDia">
           <div class="fp-title" style="font-size:14px">Ventas del día por tipo</div>
           <div id="tblTipoDia" style="margin-top:8px"></div>
@@ -356,6 +362,7 @@
         // Diario
         { id:'ventasDia', label:'Ventas del día por forma de pago', mode:'diario' },
         { id:'ventasTipoDia', label:'Ventas del día por tipo', mode:'diario' },
+        { id:'ventasPorRepartidorPago', label:'Ventas por repartidor por forma de pago', mode:'diario_mensual' },
         { id:'balanceMercaderiaDia', label:'Balance de mercadería (día)', mode:'diario' },
         // Mensual
         { id:'ventasMes', label:'Ventas del mes por forma de pago', mode:'mensual' },
@@ -391,7 +398,8 @@
         if(!sel) return;
         // limpiar opciones (dejando placeholder)
         sel.innerHTML = '<option value=\"\" disabled selected hidden>Seleccionar...</option>';
-        const items = (repMode_ === 'todos') ? REPORTS_ : REPORTS_.filter(r => r.mode === repMode_);
+        const matchMode = (r) => r.mode === repMode_ || (r.mode === 'diario_mensual' && (repMode_ === 'diario' || repMode_ === 'mensual'));
+        const items = (repMode_ === 'todos') ? REPORTS_ : REPORTS_.filter(matchMode);
         items.forEach(r => {
           const opt = document.createElement('option');
           opt.value = r.id;
@@ -401,9 +409,10 @@
       }
 
       function showReportsForMode_(){
+        const matchMode = (r) => r.mode === repMode_ || (r.mode === 'diario_mensual' && (repMode_ === 'diario' || repMode_ === 'mensual'));
         const ids = (repMode_ === 'todos')
           ? REPORTS_.map(r => r.id)
-          : REPORTS_.filter(r => r.mode === repMode_).map(r => r.id);
+          : [...new Set(REPORTS_.filter(matchMode).map(r => r.id))];
         showOnlyReports_(ids);
       }
 
@@ -426,6 +435,11 @@
       function onModeChange_(mode){
         applyMode_(mode);
         updateKPIs_();
+        // Re-dibujar la tabla por repartidor según modo (día vs mes); SNAP ya tiene ambos
+        if (SNAP && SNAP.ventasPorRepartidorPago) {
+          var repPagoData = repMode_ === 'diario' ? (SNAP.ventasPorRepartidorPago.dia || []) : (SNAP.ventasPorRepartidorPago.mes || []);
+          drawTable('tblRepartidorPago', repPagoData);
+        }
       }
 
       function updateKPIs_(){
@@ -494,6 +508,9 @@
         const d = SNAP || {};
         drawTable('tblDia', d.ventasDia || []);
         drawTable('tblMes', d.ventasMes || []);
+        var repPago = d.ventasPorRepartidorPago;
+        var repPagoData = repPago ? (repMode_ === 'diario' ? (repPago.dia || []) : (repPago.mes || [])) : [];
+        drawTable('tblRepartidorPago', repPagoData);
         drawTable('tblTipoDia', d.ventasTipoDia || []);
         drawTable('tblTipoMes', d.ventasTipoMes || []);
         drawTable('tblIng', d.ingresosProducto || []);
