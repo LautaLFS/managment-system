@@ -108,44 +108,224 @@
         background:#ffedd5; /* naranja pastel */
         border-color:#fdba74 !important;
       }
+
+      /* Modal Ver detalles — movimientos recientes */
+      .rep-mov-overlay{
+        display:none;
+        position:fixed;
+        inset:0;
+        z-index:10000;
+        align-items:center;
+        justify-content:center;
+        padding:16px;
+        background:rgba(15,23,42,.45);
+        overflow:auto;
+      }
+      .rep-mov-card{
+        background:#fff;
+        border-radius:18px;
+        border:1px solid rgba(15,23,42,.10);
+        box-shadow:0 18px 60px rgba(15,23,42,.2);
+        max-width:min(1400px, 98vw);
+        width:100%;
+        max-height:calc(100vh - 32px);
+        display:flex;
+        flex-direction:column;
+        padding:16px 18px;
+      }
+      .rep-mov-head{
+        display:flex;
+        align-items:center;
+        justify-content:space-between;
+        gap:12px;
+        flex-wrap:wrap;
+        margin-bottom:8px;
+      }
+      .rep-mov-body-wrap{ overflow:auto; flex:1; min-height:0; margin-top:8px; min-height:200px; }
+      .rep-mov-toolbar{
+        display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px 14px;
+        margin-bottom:10px; padding-bottom:10px; border-bottom:1px solid rgba(15,23,42,.08);
+      }
+      .rep-mov-toolbar label{ font-size:12px; color:#64748b; display:flex; flex-direction:column; gap:4px; }
+      .rep-mov-toolbar input[type="search"],
+      .rep-mov-toolbar input[type="date"]{
+        min-height:40px; padding:8px 10px; border-radius:12px; border:1px solid rgba(15,23,42,.14);
+        font-size:13px; min-width:140px;
+      }
+      .rep-mov-toolbar .rep-mov-search{ flex:1; min-width:200px; }
+      .rep-mov-table{ width:100%; border-collapse:collapse; font-size:12px; table-layout:fixed; }
+      .rep-mov-table th, .rep-mov-table td{
+        padding:8px 6px; border-bottom:1px solid rgba(15,23,42,.08); vertical-align:middle;
+        word-wrap:break-word; overflow-wrap:anywhere;
+      }
+      .rep-mov-table th{ color:#64748b; font-weight:600; text-align:left; font-size:11px; }
+      .rep-mov-table th.rep-mov-sort{
+        cursor:pointer; user-select:none; white-space:nowrap;
+      }
+      .rep-mov-table th.rep-mov-sort:hover{ color:#1d4ed8; background:rgba(37,99,235,.06); border-radius:8px; }
+      .rep-mov-table th.rep-mov-sort-active{ color:#1d4ed8; }
+      .rep-mov-table .num{ text-align:right; }
+      .rep-mov-table .col-tipo{ width:9%; }
+      .rep-mov-table .col-fh{ width:11%; white-space:nowrap; }
+      .rep-mov-table .col-cli{ width:15%; }
+      .rep-mov-table .col-veh{ width:12%; }
+      .rep-mov-table .col-rep{ width:11%; }
+      .rep-mov-table .col-orig{ width:9%; }
+      .rep-mov-table .col-tot{ width:9%; }
+      .rep-mov-table .col-det{ width:14%; }
+      .rep-mov-btn-icon{
+        display:inline-flex; align-items:center; justify-content:center; gap:6px;
+        padding:6px 10px; border-radius:12px; border:1px solid #cbd5e1; background:#f8fafc;
+        cursor:pointer; font-size:12px; color:#1d4ed8;
+      }
+      .rep-mov-btn-icon:hover{ background:#eff6ff; border-color:#93c5fd; }
+      .rep-mov-pager{
+        display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;
+        margin-top:10px; padding-top:10px; border-top:1px solid rgba(15,23,42,.08);
+        font-size:13px; color:#64748b;
+      }
+      .rep-mov-pager .btns{ display:flex; gap:8px; align-items:center; }
+      /* Loader al abrir detalle: debe verse por encima del modal de movimientos (z-index 10000) */
+      body.fp-rep #fpOverlay.fp-show.rep-mov-detail-load{
+        z-index:10055 !important;
+        flex-direction:column;
+        gap:14px;
+      }
+      body.fp-rep #fpOverlay.fp-show.rep-mov-detail-load::after{
+        content:'Cargando detalle…';
+        color:#fff;
+        font-size:14px;
+        font-weight:500;
+        text-shadow:0 1px 3px rgba(0,0,0,.35);
+      }
+      /* Modal detalle movimiento */
+      .rep-mov-det-overlay{
+        display:none; position:fixed; inset:0; z-index:10001;
+        align-items:center; justify-content:center; padding:16px;
+        background:rgba(15,23,42,.5); overflow:auto;
+      }
+      .rep-mov-det-card{
+        background:#fff; border-radius:18px; border:1px solid rgba(15,23,42,.10);
+        box-shadow:0 24px 64px rgba(15,23,42,.25);
+        width:100%; max-width:min(720px, 96vw); max-height:calc(100vh - 32px);
+        display:flex; flex-direction:column; padding:16px 18px;
+      }
+      .rep-mov-det-head{
+        display:flex; align-items:flex-start; justify-content:space-between; gap:12px;
+        flex-shrink:0; margin-bottom:8px;
+      }
+      .rep-mov-det-body{
+        overflow:auto; flex:1; min-height:0; padding:4px 2px 8px;
+        font-size:13px; color:#0f172a;
+      }
+      .rep-mov-det-body table{ width:100%; border-collapse:collapse; font-size:12px; margin-top:8px; }
+      .rep-mov-det-body th, .rep-mov-det-body td{
+        padding:8px 6px; border-bottom:1px solid rgba(15,23,42,.08); text-align:left;
+      }
+      .rep-mov-det-body th{ color:#64748b; font-weight:600; }
+      .rep-mov-det-kv{ display:grid; grid-template-columns:140px 1fr; gap:6px 12px; margin:8px 0; }
+      .rep-mov-det-kv span:first-child{ color:#64748b; font-size:12px; }
+      @media (max-width:900px){
+        .rep-mov-table .col-fh{ white-space:normal; }
+        .rep-mov-table{ font-size:11px; }
+      }
+
+      /* Barra de reportes: una sola fila verticalmente alineada (título | filtros … | botones) */
+      .fp-rep .fp-header.rep-header{
+        align-items:center;
+        flex-wrap:nowrap;
+        gap:12px;
+      }
+      .fp-rep .fp-header.rep-header .fp-title{ flex-shrink:0; }
+      .rep-toolbar{
+        flex:1;
+        min-width:0;
+        display:flex;
+        align-items:center;
+        justify-content:flex-start;
+        flex-wrap:wrap;
+        gap:10px;
+      }
+      .rep-toolbar-filters{
+        display:flex;
+        align-items:center;
+        flex-wrap:nowrap;
+        gap:10px;
+        min-width:0;
+        flex:1 1 auto;
+        overflow-x:auto;
+        -webkit-overflow-scrolling:touch;
+        padding-bottom:2px;
+      }
+      /* Bloque derecho: empuja Refrescar / Ver detalles / Volver al borde derecho */
+      .rep-toolbar-right{
+        display:flex;
+        align-items:center;
+        gap:8px;
+        flex-wrap:nowrap;
+        flex-shrink:0;
+        margin-left:auto;
+      }
+      .rep-header-actions{
+        display:flex;
+        align-items:center;
+        gap:8px;
+        flex-wrap:nowrap;
+        flex-shrink:0;
+      }
+      .rep-toolbar-right .fp-btn,
+      .rep-header-actions .fp-btn{
+        white-space:nowrap;
+        min-height:44px;
+        box-sizing:border-box;
+      }
+      @media (max-width: 1100px){
+        .fp-rep .fp-header.rep-header{ flex-wrap:wrap; }
+        .rep-toolbar-filters{ flex-basis:100%; max-width:100%; }
+        .rep-toolbar-right{ margin-left:auto; width:auto; }
+      }
     </style>
   </head>
   <body class="fp-rep">
     <div class="fp-wrap">
-      <div class="fp-header">
-        <div>
-          <div class="fp-title">Reportes</div>
-        </div>
-        <div class="fp-row">
-          <div class="rep-left" style="margin-right:6px; flex-wrap:nowrap">
-            <div class="rep-mode" style="overflow-x:auto; padding-bottom:2px">
-              <label class="rep-mode-item">
-                <input type="radio" name="repMode" value="diario" onchange="onModeChange_(this.value)" />
-                <span>Diario</span>
-              </label>
-              <label class="rep-mode-item">
-                <input type="radio" name="repMode" value="mensual" onchange="onModeChange_(this.value)" />
-                <span>Mensual</span>
-              </label>
-              <label class="rep-mode-item">
-                <input type="radio" name="repMode" value="anual" onchange="onModeChange_(this.value)" />
-                <span>Anual</span>
-              </label>
-              <label class="rep-mode-item">
-                <input type="radio" name="repMode" value="todos" checked onchange="onModeChange_(this.value)" />
-                <span>Todos</span>
-              </label>
+      <div class="fp-header rep-header">
+        <div class="fp-title">Reportes</div>
+        <div class="rep-toolbar">
+          <div class="rep-toolbar-filters">
+            <div class="rep-left" style="flex-wrap:nowrap">
+              <div class="rep-mode" style="overflow-x:auto">
+                <label class="rep-mode-item">
+                  <input type="radio" name="repMode" value="diario" onchange="onModeChange_(this.value)" />
+                  <span>Diario</span>
+                </label>
+                <label class="rep-mode-item">
+                  <input type="radio" name="repMode" value="mensual" onchange="onModeChange_(this.value)" />
+                  <span>Mensual</span>
+                </label>
+                <label class="rep-mode-item">
+                  <input type="radio" name="repMode" value="anual" onchange="onModeChange_(this.value)" />
+                  <span>Anual</span>
+                </label>
+                <label class="rep-mode-item">
+                  <input type="radio" name="repMode" value="todos" checked onchange="onModeChange_(this.value)" />
+                  <span>Todos</span>
+                </label>
+              </div>
+            </div>
+            <div class="rep-left" id="repSelectBox" style="flex-wrap:nowrap">
+              <span style="color:#64748b; font-size:13px; white-space:nowrap">Seleccionar reporte:</span>
+              <select id="repSelect" onchange="onSelectChange_(this)" class="fp-empty" style="width:260px; min-width:260px; flex:0 0 260px">
+                <option value="" disabled selected hidden>Seleccionar...</option>
+              </select>
             </div>
           </div>
-
-          <div class="rep-left" id="repSelectBox" style="margin-right:6px; flex-wrap:nowrap">
-            <span style="color:#64748b; font-size:13px; white-space:nowrap">Seleccionar reporte:</span>
-            <select id="repSelect" onchange="onSelectChange_(this)" class="fp-empty" style="width:260px; min-width:260px; flex:0 0 260px">
-              <option value="" disabled selected hidden>Seleccionar...</option>
-            </select>
+          <div class="rep-toolbar-right">
+            <div class="rep-header-actions">
+              <button class="fp-btn" type="button" onclick="cargar()">Refrescar</button>
+              <button class="fp-btn fp-btn-primary" type="button" onclick="openRepMovimientos_()">Ver detalles</button>
+            </div>
+            <button class="fp-btn" id="btnVolver" style="display:none" onclick="volver()">Volver</button>
           </div>
-          <button class="fp-btn" onclick="cargar()">Refrescar</button>
-          <button class="fp-btn" id="btnVolver" style="display:none" onclick="volver()">Volver</button>
         </div>
       </div>
 
@@ -254,6 +434,47 @@
           </div>
         </div>
 
+      </div>
+    </div>
+
+    <div class="fp-overlay rep-mov-overlay" id="repMovBackdrop" onclick="if(event.target===this)closeRepMovimientos_()">
+      <div class="rep-mov-card" onclick="event.stopPropagation()">
+        <div class="rep-mov-head">
+          <div>
+            <div class="fp-title" style="font-size:16px">Movimientos recientes</div>
+            <div class="fp-help" style="margin-top:4px">Ventas, cobros de cuenta corriente, compras de mercadería y egresos (datos de la planilla). Clic en encabezados para ordenar.</div>
+          </div>
+          <button class="fp-btn" type="button" onclick="closeRepMovimientos_()">Cerrar</button>
+        </div>
+        <div class="rep-mov-toolbar">
+          <label class="rep-mov-search" style="flex:2; min-width:180px">
+            Buscar
+            <input type="search" id="repMovSearch" placeholder="Palabra clave en cualquier campo…" autocomplete="off" oninput="repMovApplyFilters_()" />
+          </label>
+          <label>
+            Desde
+            <input type="date" id="repMovDesde" onchange="repMovApplyFilters_()" />
+          </label>
+          <label>
+            Hasta
+            <input type="date" id="repMovHasta" onchange="repMovApplyFilters_()" />
+          </label>
+        </div>
+        <div class="rep-mov-body-wrap" id="repMovBody"></div>
+        <div class="rep-mov-pager" id="repMovPager"></div>
+      </div>
+    </div>
+
+    <div class="rep-mov-det-overlay" id="repMovDetBackdrop" onclick="if(event.target===this)closeRepMovDetalle_()">
+      <div class="rep-mov-det-card" onclick="event.stopPropagation()">
+        <div class="rep-mov-det-head">
+          <div>
+            <div class="fp-title" style="font-size:16px" id="repMovDetTitle">Detalle del movimiento</div>
+            <div class="fp-help" id="repMovDetSub"></div>
+          </div>
+          <button class="fp-btn" type="button" onclick="closeRepMovDetalle_()">Cerrar</button>
+        </div>
+        <div class="rep-mov-det-body" id="repMovDetBody"></div>
       </div>
     </div>
 
@@ -550,6 +771,279 @@
           });
         }, function(){ setLoading(false); });
       }
+
+      function escRepMov_(s){
+        return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      }
+
+      var REP_MOV_ALL = [];
+      var REP_MOV_PAGE = 0;
+      var REP_MOV_PAGE_SIZE = 10;
+      var REP_MOV_SORT_COL = 'fh';
+      var REP_MOV_SORT_DIR = -1;
+
+      function repMovRowTs_(r){
+        var fh = String(r && r.fechaHora ? r.fechaHora : '').trim();
+        var m = /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{1,2}):(\d{1,2})/.exec(fh);
+        if(m){
+          return new Date(parseInt(m[3],10), parseInt(m[2],10)-1, parseInt(m[1],10), parseInt(m[4],10), parseInt(m[5],10), parseInt(m[6],10)).getTime();
+        }
+        var d = repMovParseRowDate_(fh);
+        return d ? d.getTime() : 0;
+      }
+
+      function repMovSortIndicator_(col){
+        if(REP_MOV_SORT_COL !== col) return '';
+        return REP_MOV_SORT_DIR > 0 ? ' \u25B2' : ' \u25BC';
+      }
+
+      function repMovSortRows_(rows){
+        var col = REP_MOV_SORT_COL || 'fh';
+        var dir = REP_MOV_SORT_DIR;
+        var arr = rows.slice();
+        arr.sort(function(a,b){
+          var va, vb, ncmp;
+          switch(col){
+            case 'tipo': va = String(a.tipoLabel||''); vb = String(b.tipoLabel||''); break;
+            case 'fh': va = repMovRowTs_(a); vb = repMovRowTs_(b); break;
+            case 'cli': va = String(a.cliente||''); vb = String(b.cliente||''); break;
+            case 'veh': va = String(a.vehiculo||''); vb = String(b.vehiculo||''); break;
+            case 'rep': va = String(a.repartidor||''); vb = String(b.repartidor||''); break;
+            case 'orig': va = String(a.origen||''); vb = String(b.origen||''); break;
+            case 'tot': va = Number(a.total||0); vb = Number(b.total||0); break;
+            default: va = repMovRowTs_(a); vb = repMovRowTs_(b);
+          }
+          if(typeof va === 'number' && typeof vb === 'number'){
+            ncmp = va === vb ? 0 : (va < vb ? -1 : 1);
+          } else {
+            ncmp = String(va).localeCompare(String(vb), 'es', { numeric:true, sensitivity:'base' });
+          }
+          if(ncmp !== 0) return ncmp * dir;
+          return String(a.refId || '').localeCompare(String(b.refId || ''));
+        });
+        return arr;
+      }
+
+      function repMovSortClick_(col){
+        if(REP_MOV_SORT_COL === col){
+          REP_MOV_SORT_DIR *= -1;
+        } else {
+          REP_MOV_SORT_COL = col;
+          REP_MOV_SORT_DIR = (col === 'fh' || col === 'tot') ? -1 : 1;
+        }
+        REP_MOV_PAGE = 0;
+        repMovRender_();
+      }
+      try { window.repMovSortClick_ = repMovSortClick_; } catch(eW) {}
+
+      function repMovParseRowDate_(fh){
+        var s = String(fh || '').trim();
+        var m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(s);
+        if(!m) return null;
+        return new Date(parseInt(m[3],10), parseInt(m[2],10)-1, parseInt(m[1],10));
+      }
+
+      function repMovGetFiltered_(){
+        var rows = (REP_MOV_ALL || []).slice();
+        var q = String(byId('repMovSearch') && byId('repMovSearch').value ? byId('repMovSearch').value : '').trim().toLowerCase();
+        if(q){
+          rows = rows.filter(function(r){
+            var hay = [r.tipo, r.tipoLabel, r.fechaHora, r.cliente, r.categoria, r.vehiculo, r.repartidor, r.origen, r.detalle, String(r.total), r.refId || '', r.movimientoId || ''].join(' ').toLowerCase();
+            return hay.indexOf(q) !== -1;
+          });
+        }
+        var d0 = byId('repMovDesde') && byId('repMovDesde').value;
+        var d1 = byId('repMovHasta') && byId('repMovHasta').value;
+        if(d0){
+          var t0 = new Date(d0); t0.setHours(0,0,0,0);
+          rows = rows.filter(function(r){
+            var rd = repMovParseRowDate_(r.fechaHora);
+            return rd && rd >= t0;
+          });
+        }
+        if(d1){
+          var t1 = new Date(d1); t1.setHours(23,59,59,999);
+          rows = rows.filter(function(r){
+            var rd = repMovParseRowDate_(r.fechaHora);
+            return rd && rd <= t1;
+          });
+        }
+        return rows;
+      }
+
+      function repMovRender_(){
+        var filtered = repMovSortRows_(repMovGetFiltered_());
+        var totalPages = Math.max(1, Math.ceil(filtered.length / REP_MOV_PAGE_SIZE));
+        if(REP_MOV_PAGE >= totalPages) REP_MOV_PAGE = totalPages - 1;
+        if(REP_MOV_PAGE < 0) REP_MOV_PAGE = 0;
+        var start = REP_MOV_PAGE * REP_MOV_PAGE_SIZE;
+        var pageRows = filtered.slice(start, start + REP_MOV_PAGE_SIZE);
+        var box = byId('repMovBody');
+        var pager = byId('repMovPager');
+
+        if(!filtered.length){
+          box.innerHTML = '<div class="fp-help">Sin movimientos para los filtros actuales.</div>';
+          if(pager) pager.innerHTML = '';
+          return;
+        }
+
+        var html = '<table class="rep-mov-table"><thead><tr>';
+        html += '<th class="col-tipo rep-mov-sort' + (REP_MOV_SORT_COL === 'tipo' ? ' rep-mov-sort-active' : '') + '" data-col="tipo" onclick="repMovSortClick_(\'tipo\')">Tipo' + repMovSortIndicator_('tipo') + '</th>';
+        html += '<th class="col-fh rep-mov-sort' + (REP_MOV_SORT_COL === 'fh' ? ' rep-mov-sort-active' : '') + '" data-col="fh" onclick="repMovSortClick_(\'fh\')">Fecha / hora' + repMovSortIndicator_('fh') + '</th>';
+        html += '<th class="col-cli rep-mov-sort' + (REP_MOV_SORT_COL === 'cli' ? ' rep-mov-sort-active' : '') + '" data-col="cli" onclick="repMovSortClick_(\'cli\')">Cliente / cat.' + repMovSortIndicator_('cli') + '</th>';
+        html += '<th class="col-veh rep-mov-sort' + (REP_MOV_SORT_COL === 'veh' ? ' rep-mov-sort-active' : '') + '" data-col="veh" onclick="repMovSortClick_(\'veh\')">Vehículo' + repMovSortIndicator_('veh') + '</th>';
+        html += '<th class="col-rep rep-mov-sort' + (REP_MOV_SORT_COL === 'rep' ? ' rep-mov-sort-active' : '') + '" data-col="rep" onclick="repMovSortClick_(\'rep\')">Repartidor' + repMovSortIndicator_('rep') + '</th>';
+        html += '<th class="col-orig rep-mov-sort' + (REP_MOV_SORT_COL === 'orig' ? ' rep-mov-sort-active' : '') + '" data-col="orig" onclick="repMovSortClick_(\'orig\')">Origen' + repMovSortIndicator_('orig') + '</th>';
+        html += '<th class="col-tot num rep-mov-sort' + (REP_MOV_SORT_COL === 'tot' ? ' rep-mov-sort-active' : '') + '" data-col="tot" onclick="repMovSortClick_(\'tot\')">Total' + repMovSortIndicator_('tot') + '</th>';
+        html += '<th class="col-det">Detalle</th>';
+        html += '</tr></thead><tbody>';
+
+        pageRows.forEach(function(r){
+          var tot = typeof formatCurrency === 'function' ? formatCurrency(Number(r.total || 0)) : String(r.total);
+          var tipoRaw = String(r.tipo || '');
+          var refRaw = String(r.refId || '');
+          html += '<tr>';
+          html += '<td class="col-tipo">' + escRepMov_(r.tipoLabel) + '</td>';
+          html += '<td class="col-fh">' + escRepMov_(r.fechaHora) + '</td>';
+          html += '<td class="col-cli">' + escRepMov_(r.cliente) + '</td>';
+          html += '<td class="col-veh">' + escRepMov_(r.vehiculo) + '</td>';
+          html += '<td class="col-rep">' + escRepMov_(r.repartidor) + '</td>';
+          html += '<td class="col-orig">' + escRepMov_(r.origen || '—') + '</td>';
+          html += '<td class="col-tot num">' + escRepMov_(tot) + '</td>';
+          html += '<td class="col-det"><button type="button" class="rep-mov-btn-icon" data-tipo="' + tipoRaw.replace(/"/g,'&quot;') + '" data-ref="' + refRaw.replace(/"/g,'&quot;') + '">&#128269; Ver detalle</button></td>';
+          html += '</tr>';
+        });
+        html += '</tbody></table>';
+        box.innerHTML = html;
+
+        box.querySelectorAll('.rep-mov-btn-icon').forEach(function(btn){
+          btn.addEventListener('click', function(){
+            openRepMovDetalle_(btn.getAttribute('data-tipo'), btn.getAttribute('data-ref'));
+          });
+        });
+
+        if(pager){
+          var from = filtered.length ? (start + 1) : 0;
+          var to = Math.min(start + REP_MOV_PAGE_SIZE, filtered.length);
+          pager.innerHTML = '<span>Mostrando ' + from + '–' + to + ' de ' + filtered.length + '</span><div class="btns">' +
+            '<button type="button" class="fp-btn" ' + (REP_MOV_PAGE <= 0 ? 'disabled' : '') + ' onclick="repMovPrevPage_()">&larr; Anterior</button>' +
+            '<button type="button" class="fp-btn" ' + (REP_MOV_PAGE >= totalPages - 1 ? 'disabled' : '') + ' onclick="repMovNextPage_()">Siguiente &rarr;</button>' +
+            '</div>';
+        }
+      }
+
+      function repMovApplyFilters_(){
+        REP_MOV_PAGE = 0;
+        repMovRender_();
+      }
+      function repMovPrevPage_(){
+        REP_MOV_PAGE--;
+        repMovRender_();
+      }
+      function repMovNextPage_(){
+        REP_MOV_PAGE++;
+        repMovRender_();
+      }
+
+      function openRepMovimientos_(){
+        setLoading(true);
+        runGs('getMovimientosRecientesReporte', [5000], function(res){
+          setLoading(false);
+          REP_MOV_ALL = (res && res.data) ? res.data : [];
+          REP_MOV_PAGE = 0;
+          REP_MOV_SORT_COL = 'fh';
+          REP_MOV_SORT_DIR = -1;
+          if(byId('repMovSearch')) byId('repMovSearch').value = '';
+          if(byId('repMovDesde')) byId('repMovDesde').value = '';
+          if(byId('repMovHasta')) byId('repMovHasta').value = '';
+          repMovRender_();
+          byId('repMovBackdrop').style.display = 'flex';
+        }, function(){ setLoading(false); });
+      }
+      function closeRepMovimientos_(){
+        byId('repMovBackdrop').style.display = 'none';
+      }
+
+      function repMovDetSetLoading_(on){
+        var ov = byId('fpOverlay');
+        if(ov){
+          if(on) ov.classList.add('rep-mov-detail-load');
+          else ov.classList.remove('rep-mov-detail-load');
+        }
+        setLoading(!!on);
+      }
+
+      function openRepMovDetalle_(tipo, refId){
+        if(!tipo || !refId) return;
+        repMovDetSetLoading_(true);
+        runGs('getMovimientoDetalleReporte', [tipo, refId], function(res){
+          repMovDetSetLoading_(false);
+          if(!res || !res.data){
+            showStatus('No se pudo cargar el detalle', 'bad');
+            return;
+          }
+          var d = res.data;
+          var titDet = (d.tipo === 'VENTA') ? 'Venta' : (d.tipo === 'COMPRA' ? 'Compra' : (d.tipo === 'EGRESO' ? 'Egreso' : 'Cobro c/c'));
+          byId('repMovDetTitle').textContent = 'Detalle — ' + titDet;
+          byId('repMovDetSub').textContent = 'Ref: ' + escRepMov_(d.refId || refId);
+          var body = byId('repMovDetBody');
+          var h = '';
+
+          if(d.tipo === 'VENTA' && d.items){
+            h += '<div class="fp-help" style="margin-bottom:8px">Productos vendidos y stock estimado antes/después de cada línea.</div>';
+            h += '<table><thead><tr><th>Producto</th><th class="num">Cant. (Kg)</th><th class="num">P. unit.</th><th class="num">Total</th><th class="num">Stock antes*</th><th class="num">Stock después*</th></tr></thead><tbody>';
+            d.items.forEach(function(it){
+              h += '<tr><td>' + escRepMov_(it.producto) + '</td><td class="num">' + escRepMov_(String(it.cantidad)) + '</td><td class="num">' + escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(it.precioUnit) : it.precioUnit) + '</td><td class="num">' + escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(it.total) : it.total) + '</td><td class="num">' + escRepMov_(String(it.stockAntes != null ? it.stockAntes : '—')) + '</td><td class="num">' + escRepMov_(String(it.stockDespues != null ? it.stockDespues : '—')) + '</td></tr>';
+            });
+            h += '</tbody></table>';
+            h += '<div class="fp-help" style="margin-top:8px">* ' + escRepMov_((d.items[0] && d.items[0].notaStock) || '') + '</div>';
+          } else if(d.tipo === 'COMPRA' && d.items){
+            h += '<div class="rep-mov-det-kv"><span>Proveedor</span><span>' + escRepMov_(d.proveedor || '—') + '</span>';
+            h += '<span>Descripción</span><span>' + escRepMov_(d.descripcion || '—') + '</span>';
+            h += '<span>Fecha</span><span>' + escRepMov_(d.fechaHora || '') + '</span></div>';
+            h += '<table><thead><tr><th>Producto</th><th class="num">Cant. (Kg)</th><th class="num">Costo/kg</th><th class="num">Total</th><th class="num">Stock antes*</th><th class="num">Stock después*</th></tr></thead><tbody>';
+            d.items.forEach(function(it){
+              h += '<tr><td>' + escRepMov_(it.producto) + '</td><td class="num">' + escRepMov_(String(it.cantidad)) + '</td><td class="num">' + escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(it.precioUnit) : it.precioUnit) + '</td><td class="num">' + escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(it.total) : it.total) + '</td><td class="num">' + escRepMov_(String(it.stockAntes)) + '</td><td class="num">' + escRepMov_(String(it.stockDespues)) + '</td></tr>';
+            });
+            h += '</tbody></table>';
+            h += '<div class="fp-help" style="margin-top:8px">* ' + escRepMov_((d.items[0] && d.items[0].notaStock) || '') + '</div>';
+          } else if(d.tipo === 'COBRO_CC'){
+            h += '<div class="rep-mov-det-kv">';
+            h += '<span>Nº operación (Ref)</span><span>' + escRepMov_(d.operacion || d.refId || refId) + '</span>';
+            if(d.movimientoId) h += '<span>Movimiento ID</span><span>' + escRepMov_(d.movimientoId) + '</span>';
+            h += '<span>Saldo antes</span><span>' + (d.saldoAntes != null ? escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(d.saldoAntes) : String(d.saldoAntes)) : '—') + '</span>';
+            h += '<span>Saldo después</span><span>' + (d.saldoDespues != null ? escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(d.saldoDespues) : String(d.saldoDespues)) : '—') + '</span>';
+            h += '<span>Observaciones</span><span>' + escRepMov_(d.observaciones || '—') + '</span></div>';
+            if(d.pagos && d.pagos.length){
+              h += '<div style="margin-top:12px;font-weight:600">Formas de pago</div><table><thead><tr><th>Forma</th><th class="num">Monto</th><th>Comprobante</th></tr></thead><tbody>';
+              d.pagos.forEach(function(p){
+                h += '<tr><td>' + escRepMov_(p.formaPago) + '</td><td class="num">' + escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(p.monto) : p.monto) + '</td><td>' + escRepMov_(p.comprobante || '—') + '</td></tr>';
+              });
+              h += '</tbody></table>';
+            }
+          } else if(d.tipo === 'EGRESO'){
+            h += '<div class="rep-mov-det-kv">';
+            h += '<span>Categoría</span><span>' + escRepMov_(d.categoria || '—') + '</span>';
+            h += '<span>Descripción</span><span>' + escRepMov_(d.descripcion || '—') + '</span>';
+            h += '<span>Monto</span><span>' + escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(d.monto) : String(d.monto)) + '</span>';
+            h += '<span>Fecha / hora</span><span>' + escRepMov_(d.fechaHora || '—') + '</span></div>';
+          } else {
+            h = '<div class="fp-help">Sin datos de detalle.</div>';
+          }
+          body.innerHTML = h;
+          byId('repMovDetBackdrop').style.display = 'flex';
+        }, function(){ repMovDetSetLoading_(false); });
+      }
+      function closeRepMovDetalle_(){
+        repMovDetSetLoading_(false);
+        byId('repMovDetBackdrop').style.display = 'none';
+      }
+
+      document.addEventListener('keydown', function(ev){
+        if(ev.key === 'Escape'){
+          if(byId('repMovDetBackdrop') && byId('repMovDetBackdrop').style.display === 'flex') closeRepMovDetalle_();
+        }
+      });
 
       cargar();
       applyMode_('todos');

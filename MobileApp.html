@@ -564,7 +564,7 @@
     <script>
       // Ocultar contenido hasta terminar bootstrap
       try{ const app = document.getElementById('appContent'); if(app) app.style.display = 'none'; }catch(e){}
-      let BOOT = { productos:[], clientes:[], vehiculos:[], paymentMethods:[] };
+      let BOOT = { productos:[], clientes:[], vehiculos:[], vendedores:[], paymentMethods:[] };
       const PM_FROM_TEMPLATE = (function(){
         try{
           const el = document.getElementById('fpPaymentMethods');
@@ -1086,6 +1086,7 @@
         runGs('getVentaFormBootstrap', [{ force: !!force }], function(res){
           setLoading(false);
           BOOT = res.data || BOOT;
+          if(!Array.isArray(BOOT.vendedores)) BOOT.vendedores = [];
           allowNegativeStock = !!(BOOT && BOOT.allowNegativeStock);
           rebuildCcSaldoIndex_();
           if(!BOOT.paymentMethods || !BOOT.paymentMethods.length) BOOT.paymentMethods = PM_FROM_TEMPLATE || [];
