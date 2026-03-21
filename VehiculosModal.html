@@ -59,6 +59,12 @@
       </div>
 
       <div class="fp-card" id="viewList">
+        <div style="margin-bottom:16px">
+          <label style="display:flex; align-items:center; gap:8px; font-size:14px; color:#475569; cursor:pointer; user-select:none">
+            <input type="checkbox" id="chkMostrarEliminados" onchange="cargar()" />
+            Mostrar desactivados
+          </label>
+        </div>
         <table class="fp-table" id="tbl">
           <thead>
             <tr>
@@ -96,7 +102,7 @@
 
         <div class="fp-actions">
           <button class="fp-btn" onclick="cancelar()">Volver</button>
-          <button class="fp-btn fp-btn-danger" id="btnEliminar" onclick="eliminarActual()" style="display:none">Eliminar</button>
+          <button class="fp-btn fp-btn-danger" id="btnEliminar" onclick="eliminarActual()" style="display:none">Desactivar</button>
           <button class="fp-btn fp-btn-primary" id="btnGuardar" onclick="guardar()" disabled>Guardar</button>
         </div>
       </div>
@@ -141,7 +147,8 @@
           VEND.forEach(v => { if(v && v.ID) VEND_MAP[String(v.ID)] = String(v.Nombre || ''); });
           fillVendedores_();
 
-          runGs('listVehiculos', [], function(res){
+          var inc = !!(byId('chkMostrarEliminados') && byId('chkMostrarEliminados').checked);
+          runGs('listVehiculos', [inc], function(res){
             setLoading(false);
             LIST = res.data || [];
             render();
@@ -154,14 +161,18 @@
         tb.innerHTML = '';
         LIST.forEach(v => {
           const tr = document.createElement('tr');
+          if(v.deletedAt) tr.style.opacity = '0.72';
           const vendName = VEND_MAP[String(v.VendedorID || '')] || '';
+          const idEsc = String(v.ID || '').replace(/'/g, "\\'");
+          const inactive = v.deletedAt ? (' <span style="color:#94a3b8;font-size:12px">(desactivado)</span>') : '';
+          const acciones = v.deletedAt
+            ? `<button class="fp-btn fp-btn-primary" onclick="restaurar('${idEsc}')">Restaurar</button>`
+            : `<button class="fp-btn" onclick="editar('${idEsc}')">Editar</button>
+               <button class="fp-btn fp-btn-danger" onclick="borrar('${idEsc}')">Desactivar</button>`;
           tr.innerHTML = `
-            <td>${escapeHtml(v.Placa || '')}</td>
+            <td>${escapeHtml(v.Placa || '')}${inactive}</td>
             <td>${escapeHtml((v.Modelo ? (v.Modelo + ' - ') : '') + vendName)}</td>
-            <td>
-              <button class="fp-btn" onclick="editar('${v.ID}')">Editar</button>
-              <button class="fp-btn fp-btn-danger" onclick="borrar('${v.ID}')">Eliminar</button>
-            </td>
+            <td>${acciones}</td>
           `;
           tb.appendChild(tr);
         });
@@ -184,6 +195,7 @@
       function editar(id){
         const v = LIST.find(x => x.ID === id);
         if(!v){ showStatus('Vehículo no encontrado', 'bad'); return; }
+        if(v.deletedAt){ showStatus('Restaurá el vehículo antes de editarlo.', 'bad'); return; }
         EDIT_ID = id;
         byId('Placa').value = v.Placa || '';
         byId('Modelo').value = v.Modelo || '';
@@ -196,11 +208,21 @@
       function cancelar(){ showList(); }
 
       function borrar(id){
-        if(!confirm('¿Eliminar este vehículo?')) return;
+        if(!confirm('¿Desactivar este vehículo? El historial de ventas se mantiene.')) return;
         setLoading(true);
         runGs('deleteVehiculo', [id], function(){
           setLoading(false);
-          showStatus('Vehículo eliminado', 'ok');
+          showStatus('Vehículo desactivado', 'ok');
+          cargar();
+        }, function(){ setLoading(false); });
+      }
+
+      function restaurar(id){
+        if(!confirm('¿Restaurar este vehículo?')) return;
+        setLoading(true);
+        runGs('restoreVehiculo', [id], function(){
+          setLoading(false);
+          showStatus('Vehículo restaurado', 'ok');
           cargar();
         }, function(){ setLoading(false); });
       }

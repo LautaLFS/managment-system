@@ -52,15 +52,19 @@
       </div>
 
       <div class="fp-card" id="viewList">
-        <div style="margin-bottom:16px">
+        <div style="margin-bottom:16px; display:flex; flex-wrap:wrap; gap:12px; align-items:center">
           <input 
             id="searchInput" 
             type="text" 
             placeholder="Buscar cliente..." 
             autocomplete="off"
             oninput="filtrarClientes()"
-            style="width:100%; padding:12px 16px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; background:#fff;"
+            style="flex:1; min-width:200px; padding:12px 16px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; background:#fff;"
           />
+          <label style="display:flex; align-items:center; gap:8px; font-size:14px; color:#475569; cursor:pointer; user-select:none">
+            <input type="checkbox" id="chkMostrarEliminados" onchange="cargar()" />
+            Mostrar desactivados
+          </label>
         </div>
         <table class="fp-table" id="tbl">
           <thead>
@@ -83,7 +87,7 @@
 
         <div class="fp-actions">
           <button class="fp-btn" onclick="cancelar()">Volver</button>
-          <button class="fp-btn fp-btn-danger" id="btnEliminar" onclick="eliminarActual()" style="display:none">Eliminar</button>
+          <button class="fp-btn fp-btn-danger" id="btnEliminar" onclick="eliminarActual()" style="display:none">Desactivar</button>
           <button class="fp-btn fp-btn-primary" id="btnGuardar" onclick="guardar()" disabled>Guardar</button>
         </div>
       </div>
@@ -121,7 +125,8 @@
 
       function cargar(){
         setLoading(true);
-        runGs('listClientes', [], function(res){
+        var inc = !!(byId('chkMostrarEliminados') && byId('chkMostrarEliminados').checked);
+        runGs('listClientes', [inc], function(res){
           setLoading(false);
           LIST = res.data || [];
           // Limpiar el buscador al recargar
@@ -160,12 +165,16 @@
         
         filtered.forEach(c => {
           const tr = document.createElement('tr');
+          if(c.deletedAt) tr.style.opacity = '0.72';
+          const idEsc = String(c.ID || '').replace(/'/g, "\\'");
+          const inactive = c.deletedAt ? (' <span style="color:#94a3b8;font-size:12px">(desactivado)</span>') : '';
+          const acciones = c.deletedAt
+            ? `<button class="fp-btn fp-btn-primary" onclick="restaurar('${idEsc}')">Restaurar</button>`
+            : `<button class="fp-btn" onclick="editar('${idEsc}')">Editar</button>
+               <button class="fp-btn fp-btn-danger" onclick="borrar('${idEsc}')">Desactivar</button>`;
           tr.innerHTML = `
-            <td>${escapeHtml(c.Nombre || '')}</td>
-            <td>
-              <button class="fp-btn" onclick="editar('${c.ID}')">Editar</button>
-              <button class="fp-btn fp-btn-danger" onclick="borrar('${c.ID}')">Eliminar</button>
-            </td>
+            <td>${escapeHtml(c.Nombre || '')}${inactive}</td>
+            <td>${acciones}</td>
           `;
           tb.appendChild(tr);
         });
@@ -185,6 +194,7 @@
       function editar(id){
         const c = LIST.find(x => x.ID === id);
         if(!c){ showStatus('Cliente no encontrado', 'bad'); return; }
+        if(c.deletedAt){ showStatus('Restaurá el cliente antes de editarlo.', 'bad'); return; }
         EDIT_ID = id;
         byId('Nombre').value = c.Nombre || '';
         byId('btnEliminar').style.display = '';
@@ -227,11 +237,21 @@
       }
 
       function borrar(id){
-        if(!confirm('¿Eliminar este cliente?')) return;
+        if(!confirm('¿Desactivar este cliente? El historial de ventas y cuenta corriente se mantiene.')) return;
         setLoading(true);
         runGs('deleteCliente', [id], function(){
           setLoading(false);
-          showStatus('Cliente eliminado', 'ok');
+          showStatus('Cliente desactivado', 'ok');
+          cargar();
+        }, function(){ setLoading(false); });
+      }
+
+      function restaurar(id){
+        if(!confirm('¿Restaurar este cliente?')) return;
+        setLoading(true);
+        runGs('restoreCliente', [id], function(){
+          setLoading(false);
+          showStatus('Cliente restaurado', 'ok');
           cargar();
         }, function(){ setLoading(false); });
       }

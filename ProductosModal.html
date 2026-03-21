@@ -55,15 +55,19 @@
       </div>
 
       <div class="fp-card" id="viewList">
-        <div style="margin-bottom:16px">
+        <div style="margin-bottom:16px; display:flex; flex-wrap:wrap; gap:12px; align-items:center">
           <input 
             id="searchInput" 
             type="text" 
             placeholder="Buscar producto..." 
             autocomplete="off"
             oninput="filtrarProductos()"
-            style="width:100%; padding:12px 16px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; background:#fff;"
+            style="flex:1; min-width:200px; padding:12px 16px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; background:#fff;"
           />
+          <label style="display:flex; align-items:center; gap:8px; font-size:14px; color:#475569; cursor:pointer; user-select:none">
+            <input type="checkbox" id="chkMostrarEliminados" onchange="cargar()" />
+            Mostrar desactivados
+          </label>
         </div>
         <table class="fp-table" id="tbl">
           <thead>
@@ -112,7 +116,7 @@
 
         <div class="fp-actions">
           <button class="fp-btn" type="button" onclick="cancelar()">Volver</button>
-          <button class="fp-btn fp-btn-danger" type="button" id="btnEliminar" onclick="eliminarActual()" style="display:none">Eliminar</button>
+          <button class="fp-btn fp-btn-danger" type="button" id="btnEliminar" onclick="eliminarActual()" style="display:none">Desactivar</button>
           <button class="fp-btn fp-btn-primary" type="button" id="btnGuardar" onclick="guardar()" disabled>Guardar</button>
         </div>
       </div>
@@ -160,7 +164,8 @@
 
       function cargar(){
         setLoading(true);
-        runGs('listProductos', [], function(res){
+        var inc = !!(byId('chkMostrarEliminados') && byId('chkMostrarEliminados').checked);
+        runGs('listProductos', [inc], function(res){
           setLoading(false);
           LIST = res.data || [];
           // Limpiar el buscador al recargar
@@ -201,19 +206,23 @@
         
         filtered.forEach(p => {
           const tr = document.createElement('tr');
+          if(p.deletedAt) tr.style.opacity = '0.72';
+          const idEsc = String(p.ID || '').replace(/'/g, "\\'");
+          const inactive = p.deletedAt ? (' <span style="color:#94a3b8;font-size:12px">(desactivado)</span>') : '';
+          const acciones = p.deletedAt
+            ? `<button class="fp-btn fp-btn-primary" type="button" onclick="restaurar('${idEsc}')">Restaurar</button>`
+            : `<div class="fp-row" style="gap:8px; justify-content:flex-end">
+                <button class="fp-btn fp-btn-primary" type="button" onclick="editar('${idEsc}')">Editar</button>
+                <button class="fp-btn fp-btn-danger" type="button" onclick="borrar('${idEsc}')">Desactivar</button>
+              </div>`;
           tr.innerHTML = `
-            <td>${escapeHtml(p.Nombre || '')}</td>
+            <td>${escapeHtml(p.Nombre || '')}${inactive}</td>
             <td>${formatCurrency(p.PrecioEspecial ?? p.PrecioUnitario ?? 0)}</td>
             <td>${formatCurrency(p.PrecioMayorista ?? p.PrecioUnitario ?? 0)}</td>
             <td>${formatCurrency(p.PrecioMinorista ?? p.PrecioUnitario ?? 0)}</td>
             <td>${formatCurrency(p.PrecioLista ?? p.PrecioMinorista ?? p.PrecioUnitario ?? 0)}</td>
             <td>${formatKg_(p.Stock || 0)}</td>
-            <td style="text-align:right">
-              <div class="fp-row" style="gap:8px; justify-content:flex-end">
-                <button class="fp-btn fp-btn-primary" type="button" onclick="editar('${p.ID}')">Editar</button>
-                <button class="fp-btn fp-btn-danger" type="button" onclick="borrar('${p.ID}')">Eliminar</button>
-              </div>
-            </td>
+            <td style="text-align:right">${acciones}</td>
           `;
           tb.appendChild(tr);
         });
@@ -344,6 +353,7 @@
         if(!key) return false;
         return (LIST || []).some(p => {
           if(!p) return false;
+          if(p.deletedAt) return false;
           // Si estamos editando, permitimos el mismo registro
           if(EDIT_ID && String(p.ID) === String(EDIT_ID)) return false;
           return nombreKey_(p.Nombre) === key;
@@ -399,6 +409,7 @@
       function editar(id){
         const p = LIST.find(x => x.ID === id);
         if(!p){ showStatus('Producto no encontrado', 'bad'); return; }
+        if(p.deletedAt){ showStatus('Restaurá el producto antes de editarlo.', 'bad'); return; }
         EDIT_ID = id;
         byId('Nombre').value = normalizeNombre_(p.Nombre || '');
         const pe = (p.PrecioEspecial ?? p.PrecioUnitario ?? 0);
@@ -420,11 +431,21 @@
       }
 
       function borrar(id){
-        if(!confirm('¿Eliminar este producto?')) return;
+        if(!confirm('¿Desactivar este producto? No se borrará el historial (ventas, stock vinculado).')) return;
         setLoading(true);
         runGs('deleteProducto', [id], function(){
           setLoading(false);
-          showStatus('Producto eliminado', 'ok');
+          showStatus('Producto desactivado', 'ok');
+          cargar();
+        }, function(){ setLoading(false); });
+      }
+
+      function restaurar(id){
+        if(!confirm('¿Restaurar este producto? Volverá a aparecer en listados y ventas nuevas.')) return;
+        setLoading(true);
+        runGs('restoreProducto', [id], function(){
+          setLoading(false);
+          showStatus('Producto restaurado', 'ok');
           cargar();
         }, function(){ setLoading(false); });
       }

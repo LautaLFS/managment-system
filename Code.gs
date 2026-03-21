@@ -32,6 +32,7 @@ const FP_SHEETS = Object.freeze({
   CONFIG: 'Configuración',
   REPORTES: 'Reportes',
   COMPROBANTES: 'Comprobantes',
+  AUDIT_LOG: 'AuditLog',
 });
 
 const FP_NAMED_RANGES = Object.freeze({
@@ -45,6 +46,7 @@ const FP_NAMED_RANGES = Object.freeze({
   COMPRAS: 'COMPRAS',
   CUENTA_CORRIENTE: 'CUENTA_CORRIENTE',
   CONFIG: 'CONFIG',
+  AUDIT_LOG: 'AUDIT_LOG',
   // Rangos auxiliares (no obligatorios por la especificación, pero ayudan a mantener consistencia)
   R_VENTAS_DIA_PAGO: 'R_VENTAS_DIA_PAGO',
   R_VENTAS_MES_PAGO: 'R_VENTAS_MES_PAGO',
@@ -55,12 +57,12 @@ const FP_NAMED_RANGES = Object.freeze({
 
 const FP_HEADERS = Object.freeze({
   // Productos: lista de precios (4 niveles)
-  PRODUCTOS: ['ID', 'Nombre', 'PrecioEspecial', 'PrecioMayorista', 'PrecioMinorista', 'PrecioLista', 'Stock'],
+  PRODUCTOS: ['ID', 'Nombre', 'PrecioEspecial', 'PrecioMayorista', 'PrecioMinorista', 'PrecioLista', 'Stock', 'deleted_at'],
   // Clientes: solo ID + Nombre (sin tipo ni descuentos).
-  CLIENTES: ['ID', 'Nombre'],
+  CLIENTES: ['ID', 'Nombre', 'deleted_at'],
   // Repartidores (antes: Vendedores). Ya no se usa Email.
-  VENDEDORES: ['ID', 'Nombre'],
-  VEHICULOS: ['ID', 'Placa', 'Modelo', 'VendedorID'],
+  VENDEDORES: ['ID', 'Nombre', 'deleted_at'],
+  VEHICULOS: ['ID', 'Placa', 'Modelo', 'VendedorID', 'deleted_at'],
   // Nota: VentaID se agrega al final para mantener compatibilidad con índices existentes (FormaPago=Col8, Total=Col9).
   // Se eliminó la columna "DescuentoAplicado" (ya no se persiste).
   VENTAS: ['Día (dd/MM/yyyy)', 'Hora (HH:mm:ss)', 'VehículoID', 'ClienteID', 'ProductoID', 'Cantidad', 'PrecioUnitario', 'FormaPago', 'Total', 'VentaID', 'ListaPrecio'],
@@ -78,6 +80,7 @@ const FP_HEADERS = Object.freeze({
   CUENTA_CORRIENTE: ['Día (dd/MM/yyyy)', 'Hora (HH:mm:ss)', 'ClienteID', 'Tipo', 'RefID', 'Descripción', 'Monto', 'MovimientoID'],
   CONFIG: ['Clave', 'Valor'],
   COMPROBANTES: ['FechaHora', 'Día (dd/MM/yyyy)', 'Hora (HH:mm:ss)', 'VehículoID', 'ClienteID', 'ProductoID', 'FormaPago', 'Total', 'ComprobanteURL', 'Email'],
+  AUDIT_LOG: ['FechaHora', 'Entidad', 'EntityId', 'Accion', 'Usuario', 'Detalle'],
 });
 
 // Tamaños predefinidos para los named ranges (evita ranges "A:A" gigantes).
@@ -92,6 +95,7 @@ const FP_TABLE_SIZES = Object.freeze({
   COMPRAS_ROWS: 20000,
   CUENTA_CORRIENTE_ROWS: 20000,
   CONFIG_ROWS: 200,
+  AUDIT_LOG_ROWS: 20000,
 });
 
 const FP_DEFAULT_CONFIG = Object.freeze({
@@ -419,6 +423,7 @@ function fpInit() {
     const shVendedores = ss.getSheetByName(FP_SHEETS.VENDEDORES);
     const shVehiculos = fpEnsureSheet_(ss, FP_SHEETS.VEHICULOS, FP_HEADERS.VEHICULOS);
     fpMigrateVehiculosToV2_(shVehiculos);
+    fpMigrateAddDeletedAtColumn_(shVehiculos);
     const shVentas = fpEnsureSheet_(ss, FP_SHEETS.VENTAS, FP_HEADERS.VENTAS);
     const shPagos = fpEnsureSheet_(ss, FP_SHEETS.PAGOS, FP_HEADERS.PAGOS);
     const shEgresos = fpEnsureSheet_(ss, FP_SHEETS.EGRESOS, FP_HEADERS.EGRESOS);
@@ -427,6 +432,7 @@ function fpInit() {
     const shConfig = fpEnsureSheet_(ss, FP_SHEETS.CONFIG, FP_HEADERS.CONFIG);
     // Hoja auxiliar para comprobantes (no requiere named range)
     fpEnsureSheet_(ss, FP_SHEETS.COMPROBANTES, FP_HEADERS.COMPROBANTES);
+    fpEnsureSheet_(ss, FP_SHEETS.AUDIT_LOG, FP_HEADERS.AUDIT_LOG);
 
     // 1.1) Colores pastel de pestañas (UX)
     try { fpColorTabs_(); } catch (e) {}
@@ -442,6 +448,7 @@ function fpInit() {
     fpSetNamedRange_(ss, FP_NAMED_RANGES.COMPRAS, shCompras, FP_TABLE_SIZES.COMPRAS_ROWS, FP_HEADERS.COMPRAS.length);
     fpSetNamedRange_(ss, FP_NAMED_RANGES.CUENTA_CORRIENTE, shCc, FP_TABLE_SIZES.CUENTA_CORRIENTE_ROWS, FP_HEADERS.CUENTA_CORRIENTE.length);
     fpSetNamedRange_(ss, FP_NAMED_RANGES.CONFIG, shConfig, FP_TABLE_SIZES.CONFIG_ROWS, FP_HEADERS.CONFIG.length);
+    fpSetNamedRange_(ss, FP_NAMED_RANGES.AUDIT_LOG, ss.getSheetByName(FP_SHEETS.AUDIT_LOG), FP_TABLE_SIZES.AUDIT_LOG_ROWS, FP_HEADERS.AUDIT_LOG.length);
 
     // 3) Defaults de Config
     fpEnsureDefaultConfig_();
@@ -467,6 +474,7 @@ function fpInit() {
     fpEnsureNamedRangeCapacity_(FP_NAMED_RANGES.VEHICULOS, FP_HEADERS.VEHICULOS.length, FP_TABLE_SIZES.VEHICULOS_ROWS);
     fpEnsureNamedRangeCapacity_(FP_NAMED_RANGES.COMPRAS, FP_HEADERS.COMPRAS.length, FP_TABLE_SIZES.COMPRAS_ROWS);
     fpEnsureNamedRangeCapacity_(FP_NAMED_RANGES.CUENTA_CORRIENTE, FP_HEADERS.CUENTA_CORRIENTE.length, FP_TABLE_SIZES.CUENTA_CORRIENTE_ROWS);
+    fpEnsureNamedRangeCapacity_(FP_NAMED_RANGES.AUDIT_LOG, FP_HEADERS.AUDIT_LOG.length, FP_TABLE_SIZES.AUDIT_LOG_ROWS);
 
     // 6) Reportes internos
     refreshReportes();
@@ -510,6 +518,7 @@ function fpColorTabs_() {
   setIfExists_(FP_SHEETS.COMPRAS, '#FFE8CC');       // naranja suave
   setIfExists_(FP_SHEETS.CONFIG, '#F1F5F9');        // gris
   setIfExists_(FP_SHEETS.REPORTES, '#E0E7FF');      // índigo
+  setIfExists_(FP_SHEETS.AUDIT_LOG, '#F1F5F9');        // gris
 }
 
 /**
@@ -652,6 +661,7 @@ function fpEnsureRepartidoresSchema_(ss) {
     fpRenameSheetIfNeeded_(ss, 'Vendedores', FP_SHEETS.VENDEDORES);
     const sh = fpEnsureSheetExists_(ss, FP_SHEETS.VENDEDORES);
     fpMigrateRepartidoresToNoEmail_(sh);
+    fpMigrateAddDeletedAtColumn_(sh);
     // Asegurar named range con ancho nuevo
     try { fpSetNamedRange_(ss, FP_NAMED_RANGES.VENDEDORES, sh, FP_TABLE_SIZES.VENDEDORES_ROWS, FP_HEADERS.VENDEDORES.length); } catch (e) {}
   } catch (e) {}
@@ -698,7 +708,9 @@ function fpMigrateProductosToPriceList_(shProductos) {
       const precio = fpToNumber_(r[2], 0);
       const stock = fpToNumber_(r[3], 0);
       // Para no romper comportamiento existente: copiamos el precio viejo a las 4 listas.
-      return [id, nombre, precio, precio, precio, precio, stock];
+      const row = [id, nombre, precio, precio, precio, precio, stock];
+      while (row.length < FP_HEADERS.PRODUCTOS.length) row.push('');
+      return row.slice(0, FP_HEADERS.PRODUCTOS.length);
     });
     shProductos.getRange(2, 1, newData.length, FP_HEADERS.PRODUCTOS.length).setValues(newData);
   } catch (e) {
@@ -747,22 +759,37 @@ function fpMigrateClientesToNoTipo_(shClientes) {
     try { fpRemoveColumnByHeader_(shClientes, 'Tipo', 20); } catch (e) {}
 
     const hdr = shClientes.getRange(1, 1, 1, Math.max(1, shClientes.getLastColumn())).getValues()[0].map(fpTrim_);
-    const isAlready = (hdr[0] === 'ID' && hdr[1] === 'Nombre' && FP_HEADERS.CLIENTES.length === 2);
+    const isAlready = (hdr[0] === 'ID' && hdr[1] === 'Nombre');
     if (!isAlready) {
       const lastRow = shClientes.getLastRow();
       const lastCol = Math.max(2, shClientes.getLastColumn());
       const oldData = (lastRow >= 2) ? shClientes.getRange(2, 1, lastRow - 1, lastCol).getValues() : [];
 
-      // Reescribir encabezados A:B (schema nuevo)
+      // Reescribir encabezados (schema nuevo, incl. deleted_at)
       shClientes.getRange(1, 1, 1, FP_HEADERS.CLIENTES.length).setValues([FP_HEADERS.CLIENTES]);
       shClientes.setFrozenRows(1);
 
       if (oldData.length) {
-        const newData = oldData.map(r => [fpTrim_(r[0]), r[1]]);
+        const newData = oldData.map((r) => {
+          const row = [fpTrim_(r[0]), r[1]];
+          while (row.length < FP_HEADERS.CLIENTES.length) row.push('');
+          return row.slice(0, FP_HEADERS.CLIENTES.length);
+        });
         shClientes.getRange(2, 1, newData.length, FP_HEADERS.CLIENTES.length).setValues(newData);
       }
     } else {
-      // Asegurar encabezados canónicos igual
+      const lastRow = shClientes.getLastRow();
+      const lastCol = Math.max(2, shClientes.getLastColumn());
+      if (lastRow >= 2 && lastCol < FP_HEADERS.CLIENTES.length) {
+        const oldRows = shClientes.getRange(2, 1, lastRow - 1, lastCol).getValues();
+        const newRows = oldRows.map((r) => {
+          const row = [];
+          for (let c = 0; c < lastCol; c++) row.push(r[c]);
+          while (row.length < FP_HEADERS.CLIENTES.length) row.push('');
+          return row.slice(0, FP_HEADERS.CLIENTES.length);
+        });
+        shClientes.getRange(2, 1, newRows.length, FP_HEADERS.CLIENTES.length).setValues(newRows);
+      }
       shClientes.getRange(1, 1, 1, FP_HEADERS.CLIENTES.length).setValues([FP_HEADERS.CLIENTES]);
       shClientes.setFrozenRows(1);
     }
@@ -776,6 +803,7 @@ function fpEnsureProductosSchema_(ss, shProductos) {
     fpRemoveProductosImagenCol_(shProductos);
     fpMigrateProductosToPriceList_(shProductos);
     fpMigrateProductosAddPrecioLista_(shProductos);
+    fpMigrateAddDeletedAtColumn_(shProductos);
     // Asegurar named range con el ancho nuevo
     try { fpSetNamedRange_(ss, FP_NAMED_RANGES.PRODUCTOS, shProductos, FP_TABLE_SIZES.PRODUCTOS_ROWS, FP_HEADERS.PRODUCTOS.length); } catch (e) {}
   } catch (e) {}
@@ -784,6 +812,7 @@ function fpEnsureProductosSchema_(ss, shProductos) {
 function fpEnsureClientesSchema_(ss, shClientes) {
   try {
     fpMigrateClientesToNoTipo_(shClientes);
+    fpMigrateAddDeletedAtColumn_(shClientes);
     try { fpSetNamedRange_(ss, FP_NAMED_RANGES.CLIENTES, shClientes, FP_TABLE_SIZES.CLIENTES_ROWS, FP_HEADERS.CLIENTES.length); } catch (e) {}
   } catch (e) {}
 }
@@ -831,12 +860,14 @@ function fpMigrateVehiculosToV2_(shVehiculos) {
       let vendedorId = (cVendedor > 0) ? fpTrim_(r[cVendedor - 1]) : '';
       if (!vendedorId) vendedorId = inferVendedorFromCol(r, cConductor);
       if (!vendedorId) vendedorId = inferVendedorFromCol(r, cConductorLegacy);
-      return [id, placa, modelo, vendedorId];
+      const row = [id, placa, modelo, vendedorId, ''];
+      while (row.length < FP_HEADERS.VEHICULOS.length) row.push('');
+      return row.slice(0, FP_HEADERS.VEHICULOS.length);
     });
 
-    // Escribir headers canónicos A:D
-    shVehiculos.getRange(1, 1, 1, 4).setValues([FP_HEADERS.VEHICULOS]);
-    if (lastRow > 1) shVehiculos.getRange(2, 1, rowsOut.length, 4).setValues(rowsOut);
+    // Escribir headers canónicos (incl. deleted_at)
+    shVehiculos.getRange(1, 1, 1, FP_HEADERS.VEHICULOS.length).setValues([FP_HEADERS.VEHICULOS]);
+    if (lastRow > 1) shVehiculos.getRange(2, 1, rowsOut.length, FP_HEADERS.VEHICULOS.length).setValues(rowsOut);
 
     // Preservar Conductor legacy si existía y tenía datos: mover a la primera columna libre después de D
     const legacyCol = (cConductorLegacy > 0) ? cConductorLegacy : cConductor;
@@ -844,7 +875,7 @@ function fpMigrateVehiculosToV2_(shVehiculos) {
       const legacyVals = data.map(r => [fpTrim_(r[legacyCol - 1])]).filter(v => !!fpTrim_(v[0]));
       const hadLegacyData = legacyVals.length > 0;
       if (hadLegacyData) {
-        const targetCol = Math.max(5, shVehiculos.getLastColumn() + 1);
+        const targetCol = Math.max(FP_HEADERS.VEHICULOS.length + 1, shVehiculos.getLastColumn() + 1);
         if (targetCol > shVehiculos.getLastColumn()) shVehiculos.insertColumnAfter(shVehiculos.getLastColumn());
         shVehiculos.getRange(1, targetCol).setValue('Conductor (legacy)');
         // Volver a leer data fuente para escribir todos los valores (incluye vacíos, mantiene filas alineadas)
@@ -1115,19 +1146,102 @@ function fpWriteRowAt_(range, rowIndexInValues, rowArray) {
   range.getCell(rowIndexInValues + 1, 1).offset(0, 0, 1, rowArray.length).setValues([rowArray]);
 }
 
+/** Soft-delete: índice de columna deleted_at o -1 */
+function fpGetDeletedAtIndex_(headers) {
+  if (!headers || !headers.length) return -1;
+  const i = headers.findIndex(h => fpTrim_(h) === 'deleted_at');
+  return i;
+}
+
+/** Fila activa = sin marca de borrado */
+function fpRowIsActive_(row, deletedIdx) {
+  if (!row) return false;
+  if (deletedIdx < 0) return true;
+  return !fpTrim_(row[deletedIdx]);
+}
+
+/**
+ * Busca fila por ID entre registros activos (deleted_at vacío).
+ */
+function fpFindRowIndexByIdActive_(t, id, idColIndex) {
+  const target = fpTrim_(id);
+  const dIdx = fpGetDeletedAtIndex_(t.headers || []);
+  for (let i = 1; i < t.values.length; i++) {
+    const v = fpTrim_(t.values[i][idColIndex]);
+    if (v !== target) continue;
+    if (fpRowIsActive_(t.values[i], dIdx)) return i;
+  }
+  return -1;
+}
+
+function fpOptIncludeDeleted_(opt) {
+  if (opt === true || opt === '1') return true;
+  if (opt && typeof opt === 'object' && opt.includeDeleted === true) return true;
+  return false;
+}
+
+/** Marca temporal ISO local (script TZ) para deleted_at */
+function fpNowIsoForDeleted_() {
+  try {
+    return Utilities.formatDate(new Date(), fpTz_(), "yyyy-MM-dd'T'HH:mm:ss");
+  } catch (e) {
+    return Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'GMT', "yyyy-MM-dd'T'HH:mm:ss");
+  }
+}
+
+/**
+ * Inserta columna deleted_at al final si falta (migración idempotente).
+ */
+function fpMigrateAddDeletedAtColumn_(sh) {
+  try {
+    if (!sh) return;
+    const lastCol = Math.max(sh.getLastColumn(), 1);
+    const hdr = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(fpTrim_);
+    if (hdr.includes('deleted_at')) return;
+    sh.insertColumnAfter(lastCol);
+    sh.getRange(1, lastCol + 1).setValue('deleted_at');
+  } catch (e) {}
+}
+
+/**
+ * Registro append-only en AuditLog (no bloquea si falla).
+ */
+function fpAuditLog_(entity, entityId, action, detailOpt) {
+  try {
+    const ss = fpSs_();
+    const r = ss.getRangeByName(FP_NAMED_RANGES.AUDIT_LOG);
+    if (!r) return;
+    const sh = r.getSheet();
+    const lastRow = Math.max(sh.getLastRow(), 1);
+    const nextRow = lastRow < 2 ? 2 : lastRow + 1;
+    if (nextRow > r.getNumRows()) {
+      fpEnsureNamedRangeCapacity_(FP_NAMED_RANGES.AUDIT_LOG, FP_HEADERS.AUDIT_LOG.length, FP_TABLE_SIZES.AUDIT_LOG_ROWS);
+    }
+    let email = '';
+    try {
+      email = Session.getActiveUser().getEmail() || '';
+    } catch (e) {}
+    const line = [new Date(), fpTrim_(entity), fpTrim_(entityId), fpTrim_(action), email, fpTrim_(detailOpt || '')];
+    fpWriteRowAt_(r, nextRow - 1, line);
+  } catch (e) {}
+}
+
 /** =========================
  *  CRUD - Productos
  *  ========================= */
 
-function listProductos() {
+function listProductos(includeDeletedOpt) {
   try {
+    const inc = fpOptIncludeDeleted_(includeDeletedOpt);
     // Asegurar schema nuevo (idempotente)
     try { fpEnsureProductosSchema_(fpSs_(), fpSs_().getSheetByName(FP_SHEETS.PRODUCTOS)); } catch (e) {}
     const t = fpGetTable_(FP_NAMED_RANGES.PRODUCTOS);
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
     const rows = [];
     for (let i = 1; i < t.values.length; i++) {
       const id = fpTrim_(t.values[i][0]);
       if (!id) continue;
+      if (!inc && !fpRowIsActive_(t.values[i], dIdx)) continue;
       const row = t.values[i];
       const pe = fpToNumber_(fpGetByHeader_(t, row, 'PrecioEspecial', 2));
       const pma = fpToNumber_(fpGetByHeader_(t, row, 'PrecioMayorista', 3));
@@ -1143,6 +1257,7 @@ function listProductos() {
         // Compat: mantener PrecioUnitario como alias del minorista (por si algún frontend viejo lo usa)
         PrecioUnitario: pmi,
         Stock: fpToNumber_(fpGetByHeader_(t, row, 'Stock', (t.headers || []).length ? (t.headers.length - 1) : 6)),
+        deletedAt: dIdx >= 0 ? fpTrim_(row[dIdx]) : '',
       });
     }
     return fpOk_('OK', rows);
@@ -1170,7 +1285,9 @@ function addProducto(data) {
     if (emptyIdx < 0) return fpFail_('PRODUCTOS sin espacio. Aumentá FP_TABLE_SIZES.PRODUCTOS_ROWS y re-ejecutá fpInit().');
 
     const id = fpGenId_('PROD');
-    fpWriteRowAt_(t.range, emptyIdx, [id, nombre, pe, pma, pmi, pl, stock]);
+    const rowOut = [id, nombre, pe, pma, pmi, pl, stock, ''];
+    while (rowOut.length < FP_HEADERS.PRODUCTOS.length) rowOut.push('');
+    fpWriteRowAt_(t.range, emptyIdx, rowOut.slice(0, FP_HEADERS.PRODUCTOS.length));
     refreshReportes();
     return fpOk_('Producto creado', { ID: id });
   } catch (e) {
@@ -1183,8 +1300,8 @@ function updateProducto(id, data) {
     const d = data || {};
     try { fpEnsureProductosSchema_(fpSs_(), fpSs_().getSheetByName(FP_SHEETS.PRODUCTOS)); } catch (e) {}
     const t = fpGetTable_(FP_NAMED_RANGES.PRODUCTOS);
-    const rowIdx = fpFindRowIndexById_(t.values, id, 0);
-    if (rowIdx < 0) return fpFail_('Producto no encontrado.');
+    const rowIdx = fpFindRowIndexByIdActive_(t, id, 0);
+    if (rowIdx < 0) return fpFail_('Producto no encontrado o está desactivado.');
 
     const current = t.values[rowIdx];
     const nombre = fpTrim_(d.Nombre ?? current[1]);
@@ -1203,7 +1320,12 @@ function updateProducto(id, data) {
     const stock = fpToNumber_(d.Stock ?? curStock);
 
     if (!nombre) return fpFail_('Nombre es obligatorio.');
-    fpWriteRowAt_(t.range, rowIdx, [fpTrim_(id), nombre, pe, pma, pmi, pl, stock]);
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
+    const delVal = dIdx >= 0 ? fpTrim_(current[dIdx]) : '';
+    const rowOut = [fpTrim_(id), nombre, pe, pma, pmi, pl, stock];
+    while (rowOut.length < FP_HEADERS.PRODUCTOS.length) rowOut.push('');
+    if (dIdx >= 0 && rowOut.length > dIdx) rowOut[dIdx] = delVal;
+    fpWriteRowAt_(t.range, rowIdx, rowOut.slice(0, FP_HEADERS.PRODUCTOS.length));
     refreshReportes();
     return fpOk_('Producto actualizado');
   } catch (e) {
@@ -1217,11 +1339,37 @@ function deleteProducto(id) {
     const t = fpGetTable_(FP_NAMED_RANGES.PRODUCTOS);
     const rowIdx = fpFindRowIndexById_(t.values, id, 0);
     if (rowIdx < 0) return fpFail_('Producto no encontrado.');
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
+    if (!fpRowIsActive_(t.values[rowIdx], dIdx)) return fpFail_('El producto ya está desactivado.');
 
-    // Limpiamos fila (no borramos la fila física para no romper rangos)
-    fpWriteRowAt_(t.range, rowIdx, ['', '', '', '', '', '', '']);
+    const row = t.values[rowIdx].slice();
+    while (row.length < FP_HEADERS.PRODUCTOS.length) row.push('');
+    if (dIdx >= 0) row[dIdx] = fpNowIsoForDeleted_();
+    fpWriteRowAt_(t.range, rowIdx, row.slice(0, FP_HEADERS.PRODUCTOS.length));
+    fpAuditLog_('PRODUCTO', id, 'soft_delete', '');
     refreshReportes();
-    return fpOk_('Producto eliminado');
+    return fpOk_('Producto desactivado');
+  } catch (e) {
+    return fpFail_(e.message);
+  }
+}
+
+function restoreProducto(id) {
+  try {
+    try { fpEnsureProductosSchema_(fpSs_(), fpSs_().getSheetByName(FP_SHEETS.PRODUCTOS)); } catch (e) {}
+    const t = fpGetTable_(FP_NAMED_RANGES.PRODUCTOS);
+    const rowIdx = fpFindRowIndexById_(t.values, id, 0);
+    if (rowIdx < 0) return fpFail_('Producto no encontrado.');
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
+    if (fpRowIsActive_(t.values[rowIdx], dIdx)) return fpFail_('El producto ya está activo.');
+
+    const row = t.values[rowIdx].slice();
+    while (row.length < FP_HEADERS.PRODUCTOS.length) row.push('');
+    if (dIdx >= 0) row[dIdx] = '';
+    fpWriteRowAt_(t.range, rowIdx, row.slice(0, FP_HEADERS.PRODUCTOS.length));
+    fpAuditLog_('PRODUCTO', id, 'restore', '');
+    refreshReportes();
+    return fpOk_('Producto restaurado');
   } catch (e) {
     return fpFail_(e.message);
   }
@@ -1231,18 +1379,22 @@ function deleteProducto(id) {
  *  CRUD - Clientes
  *  ========================= */
 
-function listClientes() {
+function listClientes(includeDeletedOpt) {
   try {
+    const inc = fpOptIncludeDeleted_(includeDeletedOpt);
     try { fpEnsureClientesSchema_(fpSs_(), fpSs_().getSheetByName(FP_SHEETS.CLIENTES)); } catch (e) {}
     const t = fpGetTable_(FP_NAMED_RANGES.CLIENTES);
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
     const rows = [];
     for (let i = 1; i < t.values.length; i++) {
       const id = fpTrim_(t.values[i][0]);
       if (!id) continue;
+      if (!inc && !fpRowIsActive_(t.values[i], dIdx)) continue;
       const row = t.values[i];
       rows.push({
         ID: id,
         Nombre: row[1],
+        deletedAt: dIdx >= 0 ? fpTrim_(row[dIdx]) : '',
       });
     }
     return fpOk_('OK', rows);
@@ -1263,7 +1415,9 @@ function addCliente(data) {
     if (emptyIdx < 0) return fpFail_('CLIENTES sin espacio. Aumentá FP_TABLE_SIZES.CLIENTES_ROWS y re-ejecutá fpInit().');
 
     const id = fpGenId_('CLI');
-    fpWriteRowAt_(t.range, emptyIdx, [id, nombre]);
+    const rowOut = [id, nombre, ''];
+    while (rowOut.length < FP_HEADERS.CLIENTES.length) rowOut.push('');
+    fpWriteRowAt_(t.range, emptyIdx, rowOut.slice(0, FP_HEADERS.CLIENTES.length));
     refreshReportes();
     return fpOk_('Cliente creado', { ID: id });
   } catch (e) {
@@ -1276,15 +1430,20 @@ function updateCliente(id, data) {
     const d = data || {};
     try { fpEnsureClientesSchema_(fpSs_(), fpSs_().getSheetByName(FP_SHEETS.CLIENTES)); } catch (e) {}
     const t = fpGetTable_(FP_NAMED_RANGES.CLIENTES);
-    const rowIdx = fpFindRowIndexById_(t.values, id, 0);
-    if (rowIdx < 0) return fpFail_('Cliente no encontrado.');
+    const rowIdx = fpFindRowIndexByIdActive_(t, id, 0);
+    if (rowIdx < 0) return fpFail_('Cliente no encontrado o está desactivado.');
 
     const current = t.values[rowIdx];
     const nombre = fpTrim_(d.Nombre ?? current[1]);
 
     if (!nombre) return fpFail_('Nombre es obligatorio.');
 
-    fpWriteRowAt_(t.range, rowIdx, [fpTrim_(id), nombre]);
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
+    const delVal = dIdx >= 0 ? fpTrim_(current[dIdx]) : '';
+    const rowOut = [fpTrim_(id), nombre];
+    while (rowOut.length < FP_HEADERS.CLIENTES.length) rowOut.push('');
+    if (dIdx >= 0 && rowOut.length > dIdx) rowOut[dIdx] = delVal;
+    fpWriteRowAt_(t.range, rowIdx, rowOut.slice(0, FP_HEADERS.CLIENTES.length));
     refreshReportes();
     return fpOk_('Cliente actualizado');
   } catch (e) {
@@ -1298,10 +1457,37 @@ function deleteCliente(id) {
     const t = fpGetTable_(FP_NAMED_RANGES.CLIENTES);
     const rowIdx = fpFindRowIndexById_(t.values, id, 0);
     if (rowIdx < 0) return fpFail_('Cliente no encontrado.');
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
+    if (!fpRowIsActive_(t.values[rowIdx], dIdx)) return fpFail_('El cliente ya está desactivado.');
 
-    fpWriteRowAt_(t.range, rowIdx, ['', '']);
+    const row = t.values[rowIdx].slice();
+    while (row.length < FP_HEADERS.CLIENTES.length) row.push('');
+    if (dIdx >= 0) row[dIdx] = fpNowIsoForDeleted_();
+    fpWriteRowAt_(t.range, rowIdx, row.slice(0, FP_HEADERS.CLIENTES.length));
+    fpAuditLog_('CLIENTE', id, 'soft_delete', '');
     refreshReportes();
-    return fpOk_('Cliente eliminado');
+    return fpOk_('Cliente desactivado');
+  } catch (e) {
+    return fpFail_(e.message);
+  }
+}
+
+function restoreCliente(id) {
+  try {
+    try { fpEnsureClientesSchema_(fpSs_(), fpSs_().getSheetByName(FP_SHEETS.CLIENTES)); } catch (e) {}
+    const t = fpGetTable_(FP_NAMED_RANGES.CLIENTES);
+    const rowIdx = fpFindRowIndexById_(t.values, id, 0);
+    if (rowIdx < 0) return fpFail_('Cliente no encontrado.');
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
+    if (fpRowIsActive_(t.values[rowIdx], dIdx)) return fpFail_('El cliente ya está activo.');
+
+    const row = t.values[rowIdx].slice();
+    while (row.length < FP_HEADERS.CLIENTES.length) row.push('');
+    if (dIdx >= 0) row[dIdx] = '';
+    fpWriteRowAt_(t.range, rowIdx, row.slice(0, FP_HEADERS.CLIENTES.length));
+    fpAuditLog_('CLIENTE', id, 'restore', '');
+    refreshReportes();
+    return fpOk_('Cliente restaurado');
   } catch (e) {
     return fpFail_(e.message);
   }
@@ -1344,18 +1530,22 @@ function fpIsValidArPlate_(placa) {
   return /^[A-Z]{3}\d{3}$/.test(p) || /^[A-Z]{2}\d{3}[A-Z]{2}$/.test(p);
 }
 
-function listVendedores() {
+function listVendedores(includeDeletedOpt) {
   try {
+    const inc = fpOptIncludeDeleted_(includeDeletedOpt);
     // Asegurar schema (idempotente)
     try { fpEnsureRepartidoresSchema_(fpSs_()); } catch (e) {}
     const t = fpGetTable_(FP_NAMED_RANGES.VENDEDORES);
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
     const rows = [];
     for (let i = 1; i < t.values.length; i++) {
       const id = fpTrim_(t.values[i][0]);
       if (!id) continue;
+      if (!inc && !fpRowIsActive_(t.values[i], dIdx)) continue;
       rows.push({
         ID: id,
         Nombre: t.values[i][1],
+        deletedAt: dIdx >= 0 ? fpTrim_(t.values[i][dIdx]) : '',
       });
     }
     return fpOk_('OK', rows);
@@ -1375,9 +1565,11 @@ function addVendedor(data) {
 
     // Duplicados (nombre) - case/space insensitive
     const nombreKey = fpNormalizeKey_(nombre);
+    const dIdxV = fpGetDeletedAtIndex_(t.headers || []);
     for (let i = 1; i < t.values.length; i++) {
       const rid = fpTrim_(t.values[i][0]);
       if (!rid) continue;
+      if (!fpRowIsActive_(t.values[i], dIdxV)) continue;
       const nKey = fpNormalizeKey_(t.values[i][1]);
       if (nKey && nKey === nombreKey) return fpFail_('Ya existe un repartidor con ese nombre.');
     }
@@ -1386,7 +1578,9 @@ function addVendedor(data) {
     if (emptyIdx < 0) return fpFail_('REPARTIDORES sin espacio. Aumentá FP_TABLE_SIZES.VENDEDORES_ROWS y re-ejecutá fpInit().');
 
     const id = fpGenId_('VEN');
-    fpWriteRowAt_(t.range, emptyIdx, [id, nombre]);
+    const rowOut = [id, nombre, ''];
+    while (rowOut.length < FP_HEADERS.VENDEDORES.length) rowOut.push('');
+    fpWriteRowAt_(t.range, emptyIdx, rowOut.slice(0, FP_HEADERS.VENDEDORES.length));
     refreshReportes();
     return fpOk_('Repartidor creado', { ID: id });
   } catch (e) {
@@ -1399,8 +1593,8 @@ function updateVendedor(id, data) {
     const d = data || {};
     try { fpEnsureRepartidoresSchema_(fpSs_()); } catch (e) {}
     const t = fpGetTable_(FP_NAMED_RANGES.VENDEDORES);
-    const rowIdx = fpFindRowIndexById_(t.values, id, 0);
-    if (rowIdx < 0) return fpFail_('Repartidor no encontrado.');
+    const rowIdx = fpFindRowIndexByIdActive_(t, id, 0);
+    if (rowIdx < 0) return fpFail_('Repartidor no encontrado o está desactivado.');
 
     const current = t.values[rowIdx];
     const nombre = fpTrim_(d.Nombre ?? current[1]);
@@ -1408,15 +1602,22 @@ function updateVendedor(id, data) {
 
     // Duplicados (excluyendo el mismo ID)
     const nombreKey = fpNormalizeKey_(nombre);
+    const dIdxV = fpGetDeletedAtIndex_(t.headers || []);
     for (let i = 1; i < t.values.length; i++) {
       if (i === rowIdx) continue;
       const rid = fpTrim_(t.values[i][0]);
       if (!rid) continue;
+      if (!fpRowIsActive_(t.values[i], dIdxV)) continue;
       const nKey = fpNormalizeKey_(t.values[i][1]);
       if (nKey && nKey === nombreKey) return fpFail_('Ya existe un repartidor con ese nombre.');
     }
 
-    fpWriteRowAt_(t.range, rowIdx, [fpTrim_(id), nombre]);
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
+    const delVal = dIdx >= 0 ? fpTrim_(current[dIdx]) : '';
+    const rowOut = [fpTrim_(id), nombre];
+    while (rowOut.length < FP_HEADERS.VENDEDORES.length) rowOut.push('');
+    if (dIdx >= 0 && rowOut.length > dIdx) rowOut[dIdx] = delVal;
+    fpWriteRowAt_(t.range, rowIdx, rowOut.slice(0, FP_HEADERS.VENDEDORES.length));
     refreshReportes();
     return fpOk_('Repartidor actualizado');
   } catch (e) {
@@ -1430,10 +1631,37 @@ function deleteVendedor(id) {
     const t = fpGetTable_(FP_NAMED_RANGES.VENDEDORES);
     const rowIdx = fpFindRowIndexById_(t.values, id, 0);
     if (rowIdx < 0) return fpFail_('Repartidor no encontrado.');
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
+    if (!fpRowIsActive_(t.values[rowIdx], dIdx)) return fpFail_('El repartidor ya está desactivado.');
 
-    fpWriteRowAt_(t.range, rowIdx, ['', '']);
+    const row = t.values[rowIdx].slice();
+    while (row.length < FP_HEADERS.VENDEDORES.length) row.push('');
+    if (dIdx >= 0) row[dIdx] = fpNowIsoForDeleted_();
+    fpWriteRowAt_(t.range, rowIdx, row.slice(0, FP_HEADERS.VENDEDORES.length));
+    fpAuditLog_('REPARTIDOR', id, 'soft_delete', '');
     refreshReportes();
-    return fpOk_('Repartidor eliminado');
+    return fpOk_('Repartidor desactivado');
+  } catch (e) {
+    return fpFail_(e.message);
+  }
+}
+
+function restoreVendedor(id) {
+  try {
+    try { fpEnsureRepartidoresSchema_(fpSs_()); } catch (e) {}
+    const t = fpGetTable_(FP_NAMED_RANGES.VENDEDORES);
+    const rowIdx = fpFindRowIndexById_(t.values, id, 0);
+    if (rowIdx < 0) return fpFail_('Repartidor no encontrado.');
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
+    if (fpRowIsActive_(t.values[rowIdx], dIdx)) return fpFail_('El repartidor ya está activo.');
+
+    const row = t.values[rowIdx].slice();
+    while (row.length < FP_HEADERS.VENDEDORES.length) row.push('');
+    if (dIdx >= 0) row[dIdx] = '';
+    fpWriteRowAt_(t.range, rowIdx, row.slice(0, FP_HEADERS.VENDEDORES.length));
+    fpAuditLog_('REPARTIDOR', id, 'restore', '');
+    refreshReportes();
+    return fpOk_('Repartidor restaurado');
   } catch (e) {
     return fpFail_(e.message);
   }
@@ -1443,18 +1671,22 @@ function deleteVendedor(id) {
  *  CRUD - Vehículos
  *  ========================= */
 
-function listVehiculos() {
+function listVehiculos(includeDeletedOpt) {
   try {
+    const inc = fpOptIncludeDeleted_(includeDeletedOpt);
     const t = fpGetTable_(FP_NAMED_RANGES.VEHICULOS);
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
     const rows = [];
     for (let i = 1; i < t.values.length; i++) {
       const id = fpTrim_(t.values[i][0]);
       if (!id) continue;
+      if (!inc && !fpRowIsActive_(t.values[i], dIdx)) continue;
       rows.push({
         ID: id,
         Placa: t.values[i][1],
         Modelo: t.values[i][2],
         VendedorID: t.values[i][3],
+        deletedAt: dIdx >= 0 ? fpTrim_(t.values[i][dIdx]) : '',
       });
     }
     return fpOk_('OK', rows);
@@ -1488,15 +1720,17 @@ function addVehiculo(data) {
 
     // Validar que el vendedor exista
     const vendT = fpGetTable_(FP_NAMED_RANGES.VENDEDORES);
-    const vendIdx = fpFindRowIndexById_(vendT.values, vendedorId, 0);
-    if (vendIdx < 0) return fpFail_('Repartidor no existe.');
+    const vendIdx = fpFindRowIndexByIdActive_(vendT, vendedorId, 0);
+    if (vendIdx < 0) return fpFail_('Repartidor no existe o está desactivado.');
 
     const t = fpGetTable_(FP_NAMED_RANGES.VEHICULOS);
     const emptyIdx = fpFirstEmptyRowIndex_(t.values, 0);
     if (emptyIdx < 0) return fpFail_('VEHICULOS sin espacio. Aumentá FP_TABLE_SIZES.VEHICULOS_ROWS y re-ejecutá fpInit().');
 
     const id = fpGenId_('VEH');
-    fpWriteRowAt_(t.range, emptyIdx, [id, placa, modelo, vendedorId]);
+    const rowOut = [id, placa, modelo, vendedorId, ''];
+    while (rowOut.length < FP_HEADERS.VEHICULOS.length) rowOut.push('');
+    fpWriteRowAt_(t.range, emptyIdx, rowOut.slice(0, FP_HEADERS.VEHICULOS.length));
     refreshReportes();
     return fpOk_('Vehículo creado', { ID: id });
   } catch (e) {
@@ -1521,8 +1755,8 @@ function updateVehiculo(id, data) {
     }
 
     const t = fpGetTable_(FP_NAMED_RANGES.VEHICULOS);
-    const rowIdx = fpFindRowIndexById_(t.values, id, 0);
-    if (rowIdx < 0) return fpFail_('Vehículo no encontrado.');
+    const rowIdx = fpFindRowIndexByIdActive_(t, id, 0);
+    if (rowIdx < 0) return fpFail_('Vehículo no encontrado o está desactivado.');
 
     const current = t.values[rowIdx];
     const placa = fpNormalizePlaca_(d.Placa ?? current[1]);
@@ -1534,10 +1768,15 @@ function updateVehiculo(id, data) {
     if (!vendedorId) return fpFail_('Repartidor es obligatorio.');
 
     const vendT = fpGetTable_(FP_NAMED_RANGES.VENDEDORES);
-    const vendIdx = fpFindRowIndexById_(vendT.values, vendedorId, 0);
-    if (vendIdx < 0) return fpFail_('Repartidor no existe.');
+    const vendIdx = fpFindRowIndexByIdActive_(vendT, vendedorId, 0);
+    if (vendIdx < 0) return fpFail_('Repartidor no existe o está desactivado.');
 
-    fpWriteRowAt_(t.range, rowIdx, [fpTrim_(id), placa, modelo, vendedorId]);
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
+    const delVal = dIdx >= 0 ? fpTrim_(current[dIdx]) : '';
+    const rowOut = [fpTrim_(id), placa, modelo, vendedorId];
+    while (rowOut.length < FP_HEADERS.VEHICULOS.length) rowOut.push('');
+    if (dIdx >= 0 && rowOut.length > dIdx) rowOut[dIdx] = delVal;
+    fpWriteRowAt_(t.range, rowIdx, rowOut.slice(0, FP_HEADERS.VEHICULOS.length));
     refreshReportes();
     return fpOk_('Vehículo actualizado');
   } catch (e) {
@@ -1562,10 +1801,47 @@ function deleteVehiculo(id) {
     const t = fpGetTable_(FP_NAMED_RANGES.VEHICULOS);
     const rowIdx = fpFindRowIndexById_(t.values, id, 0);
     if (rowIdx < 0) return fpFail_('Vehículo no encontrado.');
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
+    if (!fpRowIsActive_(t.values[rowIdx], dIdx)) return fpFail_('El vehículo ya está desactivado.');
 
-    fpWriteRowAt_(t.range, rowIdx, ['', '', '', '']);
+    const row = t.values[rowIdx].slice();
+    while (row.length < FP_HEADERS.VEHICULOS.length) row.push('');
+    if (dIdx >= 0) row[dIdx] = fpNowIsoForDeleted_();
+    fpWriteRowAt_(t.range, rowIdx, row.slice(0, FP_HEADERS.VEHICULOS.length));
+    fpAuditLog_('VEHICULO', id, 'soft_delete', '');
     refreshReportes();
-    return fpOk_('Vehículo eliminado');
+    return fpOk_('Vehículo desactivado');
+  } catch (e) {
+    return fpFail_(e.message);
+  }
+}
+
+function restoreVehiculo(id) {
+  try {
+    try {
+      const t0 = fpGetTable_(FP_NAMED_RANGES.VEHICULOS);
+      if (t0.range.getNumColumns() !== FP_HEADERS.VEHICULOS.length) {
+        const init = fpInit();
+        if (init && init.success === false) return fpFail_('Vehículos: ' + (init.message || 'Error'));
+      }
+    } catch (e) {
+      const init = fpInit();
+      if (init && init.success === false) return fpFail_('Vehículos: ' + (init.message || 'Error'));
+    }
+
+    const t = fpGetTable_(FP_NAMED_RANGES.VEHICULOS);
+    const rowIdx = fpFindRowIndexById_(t.values, id, 0);
+    if (rowIdx < 0) return fpFail_('Vehículo no encontrado.');
+    const dIdx = fpGetDeletedAtIndex_(t.headers || []);
+    if (fpRowIsActive_(t.values[rowIdx], dIdx)) return fpFail_('El vehículo ya está activo.');
+
+    const row = t.values[rowIdx].slice();
+    while (row.length < FP_HEADERS.VEHICULOS.length) row.push('');
+    if (dIdx >= 0) row[dIdx] = '';
+    fpWriteRowAt_(t.range, rowIdx, row.slice(0, FP_HEADERS.VEHICULOS.length));
+    fpAuditLog_('VEHICULO', id, 'restore', '');
+    refreshReportes();
+    return fpOk_('Vehículo restaurado');
   } catch (e) {
     return fpFail_(e.message);
   }
@@ -1814,9 +2090,9 @@ function registrarVenta(data) {
       ensureTables_();
     }
 
-    // Buscar cliente (sin descuentos)
-    const cliRowIdx = fpFindRowIndexById_(cliTable.values, clienteId, 0);
-    if (cliRowIdx < 0) return fpFail_('Cliente no existe.');
+    // Buscar cliente (sin descuentos) — solo activos para nuevas ventas
+    const cliRowIdx = fpFindRowIndexByIdActive_(cliTable, clienteId, 0);
+    if (cliRowIdx < 0) return fpFail_('Cliente no existe o está desactivado.');
     void cliRowIdx;
 
     // Preparar ítems: validar stock/price, calcular totales
@@ -1859,8 +2135,8 @@ function registrarVenta(data) {
       const pid = it.ProductoID;
       const qty = fpRound2_(fpToNumber_(it.Cantidad));
       if (!prodCache.has(pid)) {
-        const idx = fpFindRowIndexById_(prodTable.values, pid, 0);
-        if (idx < 0) return fpFail_(`Producto no existe: ${pid}`);
+        const idx = fpFindRowIndexByIdActive_(prodTable, pid, 0);
+        if (idx < 0) return fpFail_(`Producto no existe o está desactivado: ${pid}`);
         const row = prodTable.values[idx];
         prodCache.set(pid, {
           rowIdx: idx,
@@ -2265,16 +2541,16 @@ function registrarCobroCuentaCorriente(data) {
     if (!formaPago) return fpFail_('FormaPago es obligatorio.');
     if (String(formaPago).trim().toLowerCase() === 'cuenta corriente') return fpFail_('El cobro debe ser con un método real (no "Cuenta corriente").');
 
-    // Validar cliente existe
-    const cliT = fpGetTable_(FP_NAMED_RANGES.CLIENTES).values;
-    const cliRowIdx = fpFindRowIndexById_(cliT, clienteId, 0);
-    if (cliRowIdx < 0) return fpFail_('Cliente no existe.');
+    // Validar cliente activo
+    const cliFull = fpGetTable_(FP_NAMED_RANGES.CLIENTES);
+    const cliRowIdx = fpFindRowIndexByIdActive_(cliFull, clienteId, 0);
+    if (cliRowIdx < 0) return fpFail_('Cliente no existe o está desactivado.');
 
     const vehiculoId = fpTrim_(d.VehículoID ?? d.VehiculoID ?? d.vehiculoId ?? '');
     if (vehiculoId) {
-      const vehT = fpGetTable_(FP_NAMED_RANGES.VEHICULOS).values;
-      const vehIdx = fpFindRowIndexById_(vehT, vehiculoId, 0);
-      if (vehIdx < 0) return fpFail_('Vehículo no existe.');
+      const vehFull = fpGetTable_(FP_NAMED_RANGES.VEHICULOS);
+      const vehIdx = fpFindRowIndexByIdActive_(vehFull, vehiculoId, 0);
+      if (vehIdx < 0) return fpFail_('Vehículo no existe o está desactivado.');
     }
 
     const ccTable = fpGetTable_(FP_NAMED_RANGES.CUENTA_CORRIENTE);
@@ -2666,9 +2942,11 @@ function getCompraBootstrap() {
     const productos = [];
     try {
       const t = fpGetTable_(FP_NAMED_RANGES.PRODUCTOS);
+      const dIdxP = fpGetDeletedAtIndex_(t.headers || []);
       for (let i = 1; i < t.values.length; i++) {
         const id = fpTrim_(t.values[i][0]);
         if (!id) continue;
+        if (!fpRowIsActive_(t.values[i], dIdxP)) continue;
         const row = t.values[i];
         const precioLista = fpToNumber_(fpGetByHeader_(t, row, 'PrecioLista', 5), 0);
         const precioMinorista = fpToNumber_(fpGetByHeader_(t, row, 'PrecioMinorista', 4), 0);
@@ -2725,10 +3003,13 @@ function registrarCompra(data) {
     const stockIdx = fpHeaderIndex_(pt.headers || [], 'Stock');
     const stockColIdx = (stockIdx >= 0) ? stockIdx : ((pt.headers || []).length ? (pt.headers.length - 1) : 6);
 
-    const prodIndexById = new Map(); // ProductoID -> rowIdx (en pt.values)
+    const dIdxP = fpGetDeletedAtIndex_(pt.headers || []);
+    const prodIndexById = new Map(); // ProductoID -> rowIdx (en pt.values), solo activos
     for (let i = 1; i < (pt.values || []).length; i++) {
       const id = fpTrim_((pt.values[i] || [])[0]);
-      if (id) prodIndexById.set(id, i);
+      if (!id) continue;
+      if (!fpRowIsActive_(pt.values[i], dIdxP)) continue;
+      prodIndexById.set(id, i);
     }
 
     // Agrupar incrementos de stock por producto
@@ -2766,7 +3047,7 @@ function registrarCompra(data) {
     // 1) Validar que existan todos los productos antes de tocar stock (atomicidad)
     for (const pid of kgAddByProd.keys()) {
       const rowIdx = prodIndexById.get(pid);
-      if (rowIdx == null || rowIdx < 1) return fpFail_('Producto no encontrado: ' + pid);
+      if (rowIdx == null || rowIdx < 1) return fpFail_('Producto no encontrado o desactivado: ' + pid);
     }
 
     const costoKgFromProdRow_ = (row) => {
@@ -2800,12 +3081,14 @@ function registrarCompra(data) {
       const rowIdx = prodIndexById.get(pid);
       const row = pt.values[rowIdx];
       const prev = row.slice();
+      while (prev.length < FP_HEADERS.PRODUCTOS.length) prev.push('');
       prevProdRows.set(pid, prev);
-      const curStock = fpRound2_(fpToNumber_(fpGetByHeader_(pt, row, 'Stock', (pt.headers || []).length ? (pt.headers.length - 1) : 6), 0));
+      const curStock = fpRound2_(fpToNumber_(fpGetByHeader_(pt, row, 'Stock', stockColIdx), 0));
       const newStock = fpRound2_(curStock + fpRound2_(kgAdd));
       const next = row.slice();
+      while (next.length < FP_HEADERS.PRODUCTOS.length) next.push('');
       next[stockColIdx] = newStock;
-      fpWriteRowAt_(pt.range, rowIdx, next);
+      fpWriteRowAt_(pt.range, rowIdx, next.slice(0, FP_HEADERS.PRODUCTOS.length));
     }
 
     let egSheetRow = 0;
@@ -2853,7 +3136,7 @@ function registrarCompra(data) {
       for (const [pid, prev] of prevProdRows.entries()) {
         try {
           const rowIdx = prodIndexById.get(pid);
-          if (rowIdx != null && rowIdx >= 1) fpWriteRowAt_(pt.range, rowIdx, prev);
+          if (rowIdx != null && rowIdx >= 1) fpWriteRowAt_(pt.range, rowIdx, prev.slice(0, FP_HEADERS.PRODUCTOS.length));
         } catch (e3) {}
       }
       // best effort rollback de egreso/compra (limpiar filas)

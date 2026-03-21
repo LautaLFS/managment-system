@@ -3,7 +3,8 @@
 Sistema financiero/contable basado en Google Sheets con:
 - **Modales internos** (PC/web) desde el menú **“Avícola Baccaro”**
 - **Web‑App** para **móvil** (`?app=mobile`) y **dashboard** (solo admin)
-- **CRUD** de Productos/Clientes/Vehículos
+- **CRUD** de Productos/Clientes/Repartidores/Vehículos (baja lógica: columna `deleted_at`, sin borrar filas)
+- **AuditLog**: registro de desactivaciones/restauraciones (hoja `AuditLog`)
 - **Ventas** (con control de stock)
 - **Egresos**
 - **Imágenes** de productos en Drive (`Avicola Baccaro/Productos`)
@@ -26,9 +27,9 @@ Sistema financiero/contable basado en Google Sheets con:
 5. Menú **Avícola Baccaro** → **Inicializar / Reparar (fpInit)**.
 
 Esto crea/actualiza las hojas:
-`Productos`, `Clientes`, `Vehículos`, `Ventas`, `Egresos`, `Configuración`, `Reportes` (oculta)
-y define los named ranges:
-`PRODUCTOS`, `CLIENTES`, `VEHICULOS`, `VENTAS`, `EGRESOS`, `CONFIG`.
+`Productos`, `Clientes`, `Repartidores`, `Vehículos`, `Ventas`, `Egresos`, `Configuración`, `Reportes` (oculta), `AuditLog`, etc.
+y define los named ranges (incl. `AUDIT_LOG`).
+Las tablas maestras incluyen **`deleted_at`**: ejecutá **fpInit** una vez para migrar columnas.
 
 ### 2) Configuración obligatoria
 En la hoja **Configuración** (tabla `CONFIG`) completá:
