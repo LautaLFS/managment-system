@@ -460,6 +460,7 @@
             <input type="date" id="repMovHasta" onchange="repMovApplyFilters_()" />
           </label>
         </div>
+        <div class="fp-help" id="repMovLoadHint" style="display:none;margin:8px 0 0;font-size:12px;color:#64748b"></div>
         <div class="rep-mov-body-wrap" id="repMovBody"></div>
         <div class="rep-mov-pager" id="repMovPager"></div>
       </div>
@@ -781,6 +782,23 @@
       var REP_MOV_PAGE_SIZE = 10;
       var REP_MOV_SORT_COL = 'fh';
       var REP_MOV_SORT_DIR = -1;
+      /** Vista previa rápida vs lista completa (lazy load en segundo plano). */
+      var REP_MOV_PREVIEW_LIMIT = 200;
+      var REP_MOV_FULL_LIMIT = 2000;
+      var REP_MOV_LOAD_GEN = 0;
+      var REP_MOV_FULL_LOADING = false;
+
+      function repMovSetLoadHint_(msg){
+        var el = byId('repMovLoadHint');
+        if(!el) return;
+        if(msg){
+          el.textContent = msg;
+          el.style.display = '';
+        } else {
+          el.textContent = '';
+          el.style.display = 'none';
+        }
+      }
 
       function repMovRowTs_(r){
         var fh = String(r && r.fechaHora ? r.fechaHora : '').trim();
@@ -925,7 +943,8 @@
         if(pager){
           var from = filtered.length ? (start + 1) : 0;
           var to = Math.min(start + REP_MOV_PAGE_SIZE, filtered.length);
-          pager.innerHTML = '<span>Mostrando ' + from + '–' + to + ' de ' + filtered.length + '</span><div class="btns">' +
+          var extra = REP_MOV_FULL_LOADING ? ' <span style="opacity:.85">(cargando lista completa en segundo plano…)</span>' : '';
+          pager.innerHTML = '<span>Mostrando ' + from + '–' + to + ' de ' + filtered.length + '</span>' + extra + '<div class="btns">' +
             '<button type="button" class="fp-btn" ' + (REP_MOV_PAGE <= 0 ? 'disabled' : '') + ' onclick="repMovPrevPage_()">&larr; Anterior</button>' +
             '<button type="button" class="fp-btn" ' + (REP_MOV_PAGE >= totalPages - 1 ? 'disabled' : '') + ' onclick="repMovNextPage_()">Siguiente &rarr;</button>' +
             '</div>';
@@ -946,8 +965,12 @@
       }
 
       function openRepMovimientos_(){
+        var gen = ++REP_MOV_LOAD_GEN;
+        REP_MOV_FULL_LOADING = true;
+        repMovSetLoadHint_('');
         setLoading(true);
-        runGs('getMovimientosRecientesReporte', [5000], function(res){
+        runGs('getMovimientosRecientesReporte', [REP_MOV_PREVIEW_LIMIT], function(res){
+          if(gen !== REP_MOV_LOAD_GEN) return;
           setLoading(false);
           REP_MOV_ALL = (res && res.data) ? res.data : [];
           REP_MOV_PAGE = 0;
@@ -958,9 +981,34 @@
           if(byId('repMovHasta')) byId('repMovHasta').value = '';
           repMovRender_();
           byId('repMovBackdrop').style.display = 'flex';
-        }, function(){ setLoading(false); });
+          repMovSetLoadHint_('Mostrando los ' + REP_MOV_ALL.length + ' movimientos más recientes. Cargando lista completa (hasta ' + REP_MOV_FULL_LIMIT + ')…');
+
+          runGs('getMovimientosRecientesReporte', [REP_MOV_FULL_LIMIT], function(res2){
+            if(gen !== REP_MOV_LOAD_GEN) return;
+            REP_MOV_FULL_LOADING = false;
+            REP_MOV_ALL = (res2 && res2.data) ? res2.data : [];
+            repMovRender_();
+            repMovSetLoadHint_('Lista completa: ' + REP_MOV_ALL.length + ' movimientos (ordenados por fecha).');
+            setTimeout(function(){
+              if(gen === REP_MOV_LOAD_GEN) repMovSetLoadHint_('');
+            }, 4000);
+          }, function(){
+            if(gen !== REP_MOV_LOAD_GEN) return;
+            REP_MOV_FULL_LOADING = false;
+            repMovRender_();
+            repMovSetLoadHint_('No se pudo cargar la lista completa. Podés seguir usando la vista previa (' + REP_MOV_ALL.length + ' movimientos).');
+            showStatus('No se cargó el resto de movimientos (reintentá con Refrescar)', 'warn');
+          });
+        }, function(){
+          if(gen !== REP_MOV_LOAD_GEN) return;
+          setLoading(false);
+          REP_MOV_FULL_LOADING = false;
+        });
       }
       function closeRepMovimientos_(){
+        REP_MOV_LOAD_GEN++;
+        REP_MOV_FULL_LOADING = false;
+        repMovSetLoadHint_('');
         byId('repMovBackdrop').style.display = 'none';
       }
 
