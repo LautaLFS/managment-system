@@ -3674,34 +3674,56 @@ function getMovimientosRecientesReporte(limitOpt) {
   try {
     const limit = Math.max(1, Math.min(5000, fpToNumber_(limitOpt, 2000)));
 
-    const nombreCliente_ = (id) => {
+    // Una sola lectura por maestro + Map O(1): evita miles de fpFindRowIndexById_ / fpGetTable_ repetidos.
+    const cliMap = new Map();
+    try {
       const t = fpGetTable_(FP_NAMED_RANGES.CLIENTES).values;
-      const idx = fpFindRowIndexById_(t, id, 0);
-      if (idx < 0) return fpTrim_(id) || '—';
-      return fpTrim_(t[idx][1]) || fpTrim_(id);
-    };
-    const nombreVendedor_ = (id) => {
+      for (let i = 1; i < t.length; i++) {
+        const id = fpTrim_(t[i][0]);
+        if (!id) continue;
+        cliMap.set(id, fpTrim_(t[i][1]) || id);
+      }
+    } catch (eC) {}
+    const vendMap = new Map();
+    try {
       const t = fpGetTable_(FP_NAMED_RANGES.VENDEDORES).values;
-      const idx = fpFindRowIndexById_(t, id, 0);
-      if (idx < 0) return fpTrim_(id) || '—';
-      return fpTrim_(t[idx][1]) || fpTrim_(id);
-    };
-    const infoVehiculo_ = (vehId) => {
+      for (let i = 1; i < t.length; i++) {
+        const id = fpTrim_(t[i][0]);
+        if (!id) continue;
+        vendMap.set(id, fpTrim_(t[i][1]) || id);
+      }
+    } catch (eV) {}
+    const vehInfoMap = new Map(); // vehId -> { label, vendedorId }
+    try {
       const t = fpGetTable_(FP_NAMED_RANGES.VEHICULOS).values;
-      const idx = fpFindRowIndexById_(t, vehId, 0);
-      if (idx < 0) return { label: fpTrim_(vehId) || '—', vendedorId: '' };
-      const placa = fpTrim_(t[idx][1]);
-      const modelo = fpTrim_(t[idx][2]);
-      const vendId = fpTrim_(t[idx][3]);
-      const label = (placa + (modelo ? ' / ' + modelo : '')) || fpTrim_(vehId);
-      return { label: label || '—', vendedorId: vendId };
-    };
-    const nombreProducto_ = (id) => {
+      for (let i = 1; i < t.length; i++) {
+        const id = fpTrim_(t[i][0]);
+        if (!id) continue;
+        const placa = fpTrim_(t[i][1]);
+        const modelo = fpTrim_(t[i][2]);
+        const vendId = fpTrim_(t[i][3]);
+        const label = (placa + (modelo ? ' / ' + modelo : '')) || id;
+        vehInfoMap.set(id, { label: label || '—', vendedorId: vendId });
+      }
+    } catch (eVe) {}
+    const prodMap = new Map();
+    try {
       const t = fpGetTable_(FP_NAMED_RANGES.PRODUCTOS).values;
-      const idx = fpFindRowIndexById_(t, id, 0);
-      if (idx < 0) return fpTrim_(id) || '—';
-      return fpTrim_(t[idx][1]) || fpTrim_(id);
+      for (let i = 1; i < t.length; i++) {
+        const id = fpTrim_(t[i][0]);
+        if (!id) continue;
+        prodMap.set(id, fpTrim_(t[i][1]) || id);
+      }
+    } catch (eP) {}
+
+    const nombreCliente_ = (id) => cliMap.get(fpTrim_(id)) || fpTrim_(id) || '—';
+    const nombreVendedor_ = (id) => vendMap.get(fpTrim_(id)) || fpTrim_(id) || '—';
+    const infoVehiculo_ = (vehId) => {
+      const v = fpTrim_(vehId);
+      if (!v) return { label: '—', vendedorId: '' };
+      return vehInfoMap.get(v) || { label: v || '—', vendedorId: '' };
     };
+    const nombreProducto_ = (id) => prodMap.get(fpTrim_(id)) || fpTrim_(id) || '—';
 
     const sortKey_ = (diaStr, horaStr) => {
       const d = fpDiaStrFromCell_(diaStr);
@@ -3727,6 +3749,16 @@ function getMovimientosRecientesReporte(limitOpt) {
     try {
       pagosT = fpGetTable_(FP_NAMED_RANGES.PAGOS).values;
     } catch (ePt) {}
+
+    // VentaID (col 2) -> VehículoID (col 5): un barrido; evita O(#cobros × #pagos) en vehPorRef.
+    const vehIdByVentaRef = new Map();
+    if (pagosT && pagosT.length > 1) {
+      for (let j = 1; j < pagosT.length; j++) {
+        const ref = fpTrim_(pagosT[j][2]);
+        if (!ref || vehIdByVentaRef.has(ref)) continue;
+        vehIdByVentaRef.set(ref, fpTrim_(pagosT[j][4]));
+      }
+    }
 
     // 1) Ventas agrupadas por VentaID
     try {
@@ -3780,14 +3812,6 @@ function getMovimientosRecientesReporte(limitOpt) {
     const cobroRefIdsEmitidos = new Set();
     try {
       const ccT = fpGetTable_(FP_NAMED_RANGES.CUENTA_CORRIENTE).values;
-      const vehPorRef = (refId) => {
-        const ref = fpTrim_(refId);
-        if (!ref || !pagosT) return '';
-        for (let j = 1; j < pagosT.length; j++) {
-          if (fpTrim_(pagosT[j][2]) === ref) return fpTrim_(pagosT[j][4]);
-        }
-        return '';
-      };
       for (let i = 1; i < ccT.length; i++) {
         const row = ccT[i];
         if (fpTrim_(row[3]) !== 'COBRO') continue;
@@ -3797,7 +3821,7 @@ function getMovimientosRecientesReporte(limitOpt) {
         const refId = fpTrim_(row[4]);
         const monto = fpToCcMoney_(row[6]);
         const cobrado = Math.abs(monto);
-        const vehId = vehPorRef(refId);
+        const vehId = vehIdByVentaRef.get(refId) || '';
         const iv = vehId ? infoVehiculo_(vehId) : { label: '—', vendedorId: '' };
         cobroRefIdsEmitidos.add(refId);
         const movIdCc = fpTrim_(row[7]);
@@ -3821,7 +3845,7 @@ function getMovimientosRecientesReporte(limitOpt) {
     // 2b) Cobros solo en PAGOS (COB_*), p. ej. si la fila en CUENTA_CORRIENTE no se listó bien
     try {
       if (pagosT && pagosT.length > 1) {
-        const grupos = new Map(); // ventaId COB_ -> { dia, hora, clienteId, vehId, partes: [] }
+        const grupos = new Map(); // ventaId COB_ -> { dia, hora, clienteId, vehId, partes: [], total }
         for (let j = 1; j < pagosT.length; j++) {
           const r = pagosT[j];
           const vid = fpTrim_(r[2]);
@@ -3834,7 +3858,7 @@ function getMovimientosRecientesReporte(limitOpt) {
           const fp = fpTrim_(r[5]) || '—';
           const m = fpToCcMoney_(r[6]);
           if (!grupos.has(vid)) {
-            grupos.set(vid, { dia, hora, clienteId: cliId, vehId, partes: [] });
+            grupos.set(vid, { dia, hora, clienteId: cliId, vehId, partes: [], total: 0 });
           }
           const g = grupos.get(vid);
           if (dia) g.dia = dia;
@@ -3842,14 +3866,11 @@ function getMovimientosRecientesReporte(limitOpt) {
           if (cliId) g.clienteId = cliId;
           if (vehId) g.vehId = vehId;
           g.partes.push(`${fp}: ${fpToCcMoney_(m).toFixed(2).replace('.', ',')}`);
+          g.total = fpToCcMoney_(g.total + m);
         }
         grupos.forEach((g, vid) => {
           const iv = g.vehId ? infoVehiculo_(g.vehId) : { label: '—', vendedorId: '' };
-          let total = 0;
-          for (let j = 1; j < pagosT.length; j++) {
-            if (fpTrim_(pagosT[j][2]) !== vid) continue;
-            total = fpToCcMoney_(total + fpToCcMoney_(pagosT[j][6]));
-          }
+          const total = g.total || 0;
           out.push({
             tipo: 'COBRO_CC',
             tipoLabel: 'Cobro cuenta corriente',
