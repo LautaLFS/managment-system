@@ -121,7 +121,7 @@
           <div class="rep-left" style="margin-right:6px; flex-wrap:nowrap">
             <div class="rep-mode" style="overflow-x:auto; padding-bottom:2px">
               <label class="rep-mode-item">
-                <input type="radio" name="repMode" value="diario" onchange="onModeChange_(this.value)" />
+                <input type="radio" name="repMode" value="diario" checked onchange="onModeChange_(this.value)" />
                 <span>Diario</span>
               </label>
               <label class="rep-mode-item">
@@ -133,7 +133,7 @@
                 <span>Anual</span>
               </label>
               <label class="rep-mode-item">
-                <input type="radio" name="repMode" value="todos" checked onchange="onModeChange_(this.value)" />
+                <input type="radio" name="repMode" value="todos" onchange="onModeChange_(this.value)" />
                 <span>Todos</span>
               </label>
             </div>
@@ -421,6 +421,11 @@
         }
         if(btnVolver) btnVolver.style.display = 'none';
         showReportsForMode_();
+        try{
+          document.querySelectorAll('input[name="repMode"]').forEach(function(inp){
+            inp.checked = (inp.value === repMode_);
+          });
+        }catch(e){}
       }
 
       function onModeChange_(mode){
@@ -507,8 +512,8 @@
         }, function(){ setLoading(false); });
       }
 
+      applyMode_('diario');
       cargar();
-      applyMode_('todos');
     </script>
   </body>
 </html>

@@ -185,6 +185,24 @@ function fpRound2_(n) {
   return Number.isFinite(x) ? (Math.round(x * 100) / 100) : 0;
 }
 
+ /**
+ * Stock en kg desde fila de tabla Productos: lectura canónica a 2 decimales (evita residuos float desde Sheets/JSON).
+ * @param {{headers?:string[]}} table resultado de fpGetTable_(PRODUCTOS)
+ * @param {*[]} row fila de valores
+ * @param {number} [stockColIdx] índice 0-based de columna Stock (si ya se calculó fuera)
+ */
+function fpReadStockKg_(table, row, stockColIdx) {
+  const fb = (typeof stockColIdx === 'number' && stockColIdx >= 0)
+    ? stockColIdx
+    : ((table.headers || []).length ? (table.headers.length - 1) : 6);
+  return fpRound2_(fpToNumber_(fpGetByHeader_(table, row, 'Stock', fb), 0));
+}
+
+/** Stock en kg antes de persistir o exponer en API (siempre 2 decimales). */
+function fpNormStockKg_(n) {
+  return fpRound2_(fpToNumber_(n, 0));
+}
+
 function fpTrim_(v) {
   return String(v ?? '').trim();
 }
@@ -1256,7 +1274,7 @@ function listProductos(includeDeletedOpt) {
         PrecioLista: pl,
         // Compat: mantener PrecioUnitario como alias del minorista (por si algún frontend viejo lo usa)
         PrecioUnitario: pmi,
-        Stock: fpToNumber_(fpGetByHeader_(t, row, 'Stock', (t.headers || []).length ? (t.headers.length - 1) : 6)),
+        Stock: fpReadStockKg_(t, row),
         deletedAt: dIdx >= 0 ? fpTrim_(row[dIdx]) : '',
       });
     }
@@ -1277,7 +1295,7 @@ function addProducto(data) {
     const pma = fpToNumber_(d.PrecioMayorista ?? precioUnit ?? pe ?? 0);
     const pmi = fpToNumber_(d.PrecioMinorista ?? precioUnit ?? pma ?? 0);
     const pl = fpToNumber_(d.PrecioLista ?? precioUnit ?? pmi ?? 0);
-    const stock = fpToNumber_(d.Stock);
+    const stock = fpNormStockKg_(d.Stock);
 
     try { fpEnsureProductosSchema_(fpSs_(), fpSs_().getSheetByName(FP_SHEETS.PRODUCTOS)); } catch (e) {}
     const t = fpGetTable_(FP_NAMED_RANGES.PRODUCTOS);
@@ -1311,13 +1329,13 @@ function updateProducto(id, data) {
     const curPma = fpToNumber_(fpGetByHeader_(t, current, 'PrecioMayorista', 3));
     const curPmi = fpToNumber_(fpGetByHeader_(t, current, 'PrecioMinorista', 4));
     const curPl = fpToNumber_(fpGetByHeader_(t, current, 'PrecioLista', 5), curPmi);
-    const curStock = fpToNumber_(fpGetByHeader_(t, current, 'Stock', (t.headers || []).length ? (t.headers.length - 1) : 6));
+    const curStock = fpReadStockKg_(t, current);
 
     const pe = fpToNumber_(d.PrecioEspecial ?? (precioUnit !== null ? precioUnit : curPe));
     const pma = fpToNumber_(d.PrecioMayorista ?? (precioUnit !== null ? precioUnit : curPma));
     const pmi = fpToNumber_(d.PrecioMinorista ?? (precioUnit !== null ? precioUnit : curPmi));
     const pl = fpToNumber_(d.PrecioLista ?? (precioUnit !== null ? precioUnit : curPl));
-    const stock = fpToNumber_(d.Stock ?? curStock);
+    const stock = fpNormStockKg_(d.Stock !== undefined && d.Stock !== null ? d.Stock : curStock);
 
     if (!nombre) return fpFail_('Nombre es obligatorio.');
     const dIdx = fpGetDeletedAtIndex_(t.headers || []);
@@ -2125,7 +2143,7 @@ function registrarVenta(data) {
       return fpToNumber_(pu, 0);
     };
 
-    const getStock_ = (row) => fpToNumber_(fpGetByHeader_(prodTable, row, 'Stock', (prodTable.headers || []).length ? (prodTable.headers.length - 1) : 6), 0);
+    const getStock_ = (row) => fpReadStockKg_(prodTable, row);
     const stockIdx_ = (() => {
       const idx = fpHeaderIndex_(prodTable.headers || [], 'Stock');
       return idx >= 0 ? idx : ((prodTable.headers || []).length ? (prodTable.headers.length - 1) : 6);
@@ -2241,7 +2259,7 @@ function registrarVenta(data) {
       const idx = p.rowIdx;
       const newRow = row.slice(0);
       // Setear stock en la columna correcta del named range (preserva precios/otros campos)
-      if (stockIdx_ >= 0 && stockIdx_ < newRow.length) newRow[stockIdx_] = p.stock;
+      if (stockIdx_ >= 0 && stockIdx_ < newRow.length) newRow[stockIdx_] = fpNormStockKg_(p.stock);
       updatesStock.push({ idx, newRow });
       void pid;
     }
@@ -2954,7 +2972,7 @@ function getCompraBootstrap() {
         productos.push({
           ID: id,
           Nombre: fpTrim_(row[1]),
-          Stock: fpToNumber_(fpGetByHeader_(t, row, 'Stock', (t.headers || []).length ? (t.headers.length - 1) : 6), 0),
+          Stock: fpReadStockKg_(t, row),
           // Para compras: usamos el precio de lista como costo/kg (fuente backend).
           // Fallback suave si la planilla aún no tiene PrecioLista cargado.
           PrecioLista: (precioLista > 0) ? precioLista : ((precioMinorista > 0) ? precioMinorista : precioUnitarioLegacy),
@@ -3083,8 +3101,8 @@ function registrarCompra(data) {
       const prev = row.slice();
       while (prev.length < FP_HEADERS.PRODUCTOS.length) prev.push('');
       prevProdRows.set(pid, prev);
-      const curStock = fpRound2_(fpToNumber_(fpGetByHeader_(pt, row, 'Stock', stockColIdx), 0));
-      const newStock = fpRound2_(curStock + fpRound2_(kgAdd));
+      const curStock = fpReadStockKg_(pt, row, stockColIdx);
+      const newStock = fpNormStockKg_(curStock + fpRound2_(kgAdd));
       const next = row.slice();
       while (next.length < FP_HEADERS.PRODUCTOS.length) next.push('');
       next[stockColIdx] = newStock;
@@ -4000,7 +4018,8 @@ function getMovimientosRecientesReporte(limitOpt) {
 }
 
 /**
- * Detalle para modal secundario (ítems, stocks estimados, saldos c/c).
+ * Detalle para modal secundario (ítems, stock estimado en venta/compra, pagos en ventas, saldos c/c).
+ * VENTA incluye desglose desde PAGOS (efectivo, MP, cuenta corriente, etc.).
  * @param {string} tipo VENTA | COMPRA | COBRO_CC | EGRESO
  * @param {string} refId VentaID, CompraID, RefID del cobro o EGR@<fila>
  */
@@ -4046,7 +4065,7 @@ function getMovimientoDetalleReporte(tipo, refId) {
       const qtyByPid = new Map();
       ventaRows.forEach(({ r }) => {
         const pid = fpTrim_(r[4]);
-        const cant = fpToNumber_(r[5], 0);
+        const cant = fpRound2_(fpToNumber_(r[5], 0));
         qtyByPid.set(pid, fpRound2_((qtyByPid.get(pid) || 0) + cant));
       });
 
@@ -4057,9 +4076,9 @@ function getMovimientoDetalleReporte(tipo, refId) {
         prIdxByPid.set(pid, prIdx);
         let s = 0;
         if (prIdx >= 0) {
-          s = fpToNumber_(fpGetByHeader_(pt, pt.values[prIdx], 'Stock', stockColIdx), 0);
+          s = fpReadStockKg_(pt, pt.values[prIdx], stockColIdx);
         }
-        stockCurByPid.set(pid, fpRound2_(s));
+        stockCurByPid.set(pid, s);
       });
 
       const runningByPid = new Map();
@@ -4073,7 +4092,7 @@ function getMovimientoDetalleReporte(tipo, refId) {
         const pid = fpTrim_(r[4]);
         const prIdx = prIdxByPid.get(pid);
         const nombreProd = prIdx >= 0 ? fpTrim_(pt.values[prIdx][1]) : pid;
-        const cant = fpToNumber_(r[5], 0);
+        const cant = fpRound2_(fpToNumber_(r[5], 0));
         const pu = fpToNumber_(r[6], 0);
         const sub = fpToCcMoney_(r[8]);
         const stockAntes = fpRound2_(runningByPid.get(pid));
@@ -4087,10 +4106,83 @@ function getMovimientoDetalleReporte(tipo, refId) {
           total: sub,
           stockAntes: stockAntes,
           stockDespues: stockDespues,
-          notaStock: 'Estimado: se asume stock actual + kg vendidos en esta venta = stock antes de la venta; cada línea descuenta kg. Si hubo otros movimientos después, el stock real histórico puede diferir.',
         });
       });
-      return fpOk_('OK', { tipo: 'VENTA', refId: id, items: items });
+
+      const firstR = ventaRows[0].r;
+      const diaV = fpDiaStrFromCell_(firstR[0]);
+      const horaV = fpHoraStrFromCell_(firstR[1]);
+      const vehiculoIdV = fpTrim_(firstR[2]);
+      const clienteIdV = fpTrim_(firstR[3]);
+      const tierRaw = fpNormalizePriceTier_(firstR[10] ?? '');
+      const listaPrecioLabel =
+        (tierRaw === 'especial') ? 'Especial'
+          : (tierRaw === 'mayorista') ? 'Mayorista'
+            : (tierRaw === 'lista') ? 'Precio de lista'
+              : 'Minorista';
+      const formaPagoResumen = fpTrim_(firstR[7]);
+
+      let clienteNombre = clienteIdV;
+      try {
+        const cliT = fpGetTable_(FP_NAMED_RANGES.CLIENTES).values;
+        const cix = fpFindRowIndexById_(cliT, clienteIdV, 0);
+        if (cix >= 0) clienteNombre = fpTrim_(cliT[cix][1]) || clienteIdV;
+      } catch (eCn) {}
+
+      let vehiculoLabel = vehiculoIdV || '—';
+      let repartidorNombre = '—';
+      try {
+        const vehTbl = fpGetTable_(FP_NAMED_RANGES.VEHICULOS);
+        const vix = fpFindRowIndexById_(vehTbl.values, vehiculoIdV, 0);
+        if (vix >= 0) {
+          const vr = vehTbl.values[vix];
+          const placa = fpTrim_(vr[1]);
+          const modelo = fpTrim_(vr[2]);
+          vehiculoLabel = (placa + (modelo ? ' / ' + modelo : '')) || vehiculoIdV;
+          const vendId = fpTrim_(vr[3]);
+          if (vendId) {
+            try {
+              const venTbl = fpGetTable_(FP_NAMED_RANGES.VENDEDORES);
+              let mix = fpFindRowIndexByIdActive_(venTbl, vendId, 0);
+              if (mix < 0) mix = fpFindRowIndexById_(venTbl.values, vendId, 0);
+              if (mix >= 0) repartidorNombre = fpTrim_(venTbl.values[mix][1]) || vendId;
+            } catch (eR) {}
+          }
+        }
+      } catch (eVh) {}
+
+      const pagosDet = [];
+      try {
+        const payT = fpGetTable_(FP_NAMED_RANGES.PAGOS).values;
+        for (let pj = 1; pj < payT.length; pj++) {
+          if (fpTrim_(payT[pj][2]) !== id) continue;
+          pagosDet.push({
+            formaPago: fpTrim_(payT[pj][5]),
+            monto: fpToCcMoney_(payT[pj][6]),
+            comprobante: fpTrim_(payT[pj][7] || ''),
+          });
+        }
+      } catch (ePg) {}
+
+      let totalVenta = 0;
+      items.forEach((it) => { totalVenta = fpToCcMoney_(totalVenta + fpToCcMoney_(it.total)); });
+
+      return fpOk_('OK', {
+        tipo: 'VENTA',
+        refId: id,
+        fechaHora: `${diaV || ''} ${horaV || ''}`.trim(),
+        clienteId: clienteIdV,
+        clienteNombre,
+        vehiculoId: vehiculoIdV,
+        vehiculoLabel,
+        repartidorNombre,
+        listaPrecio: tierRaw,
+        listaPrecioLabel,
+        formaPagoResumen,
+        total: totalVenta,
+        pagos: pagosDet,
+        items: items,
+      });
     }
 
     if (t === 'COMPRA') {
@@ -4136,7 +4228,7 @@ function getMovimientoDetalleReporte(tipo, refId) {
         const prIdx = fpFindRowIndexById_(pt.values, pid, 0);
         let stockCur = 0;
         if (prIdx >= 0) {
-          stockCur = fpToNumber_(fpGetByHeader_(pt, pt.values[prIdx], 'Stock', stockColIdx), 0);
+          stockCur = fpReadStockKg_(pt, pt.values[prIdx], stockColIdx);
         }
         const totalKgCompra = kgByPid.get(pid) || kg;
         const antesCum = cumByPid.get(pid) || 0;
@@ -4151,7 +4243,6 @@ function getMovimientoDetalleReporte(tipo, refId) {
           total: sub,
           stockAntes: stockAntes,
           stockDespues: stockDespues,
-          notaStock: 'Estimado según stock actual y kg de esta compra.',
         });
       });
 
@@ -4386,6 +4477,10 @@ function fpDefaultReportesSnapshot_() {
       dia: [['Repartidor', 'Efectivo', 'Mercado Pago', 'Cuenta corriente', 'Total'], ['Sin datos', 0, 0, 0, 0]],
       mes: [['Repartidor', 'Efectivo', 'Mercado Pago', 'Cuenta corriente', 'Total'], ['Sin datos', 0, 0, 0, 0]],
     },
+    cobrosCcPorRepartidorPago: {
+      dia: [['Repartidor', 'Efectivo', 'Mercado Pago', 'Cuenta corriente', 'Total'], ['Sin datos', 0, 0, 0, 0]],
+      mes: [['Repartidor', 'Efectivo', 'Mercado Pago', 'Cuenta corriente', 'Total'], ['Sin datos', 0, 0, 0, 0]],
+    },
   };
 }
 
@@ -4446,6 +4541,9 @@ function fpComputeReportesSnapshot_() {
   const ventasMesPago = new Map();  // formaPago -> total
   const ventasDiaPorRepartidorPago = new Map(); // repartidorNombre -> Map(formaPago -> monto)
   const ventasMesPorRepartidorPago = new Map();
+  /** Cobros de cuenta corriente (PAGOS con VentaID COB_*): mismo desglose por repartidor / forma de pago */
+  const cobrosCcDiaPorRepartidorPago = new Map();
+  const cobrosCcMesPorRepartidorPago = new Map();
   const ventasDiaTipo = new Map(); // minorista/mayorista/especial/lista -> total
   const ventasMesTipo = new Map(); // minorista/mayorista/especial/lista -> total
   const ingresosProd = new Map();   // productoId -> total
@@ -4506,6 +4604,11 @@ function fpComputeReportesSnapshot_() {
           let mapDia = ventasDiaPorRepartidorPago.get(rep);
           if (!mapDia) { mapDia = new Map(); ventasDiaPorRepartidorPago.set(rep, mapDia); }
           mapDia.set(formaPago, (mapDia.get(formaPago) || 0) + monto);
+        } else {
+          const repCob = repartidorByVehiculoId.get(fpTrim_(p[i][4] || '')) || 'Sin asignar';
+          let mapCobDia = cobrosCcDiaPorRepartidorPago.get(repCob);
+          if (!mapCobDia) { mapCobDia = new Map(); cobrosCcDiaPorRepartidorPago.set(repCob, mapCobDia); }
+          mapCobDia.set(formaPago, (mapCobDia.get(formaPago) || 0) + monto);
         }
         if (!isCc && !excluirDelBalance) ingresosDiaTotal += monto;
       }
@@ -4518,6 +4621,11 @@ function fpComputeReportesSnapshot_() {
           let mapMes = ventasMesPorRepartidorPago.get(rep);
           if (!mapMes) { mapMes = new Map(); ventasMesPorRepartidorPago.set(rep, mapMes); }
           mapMes.set(formaPago, (mapMes.get(formaPago) || 0) + monto);
+        } else {
+          const repCobM = repartidorByVehiculoId.get(fpTrim_(p[i][4] || '')) || 'Sin asignar';
+          let mapCobMes = cobrosCcMesPorRepartidorPago.get(repCobM);
+          if (!mapCobMes) { mapCobMes = new Map(); cobrosCcMesPorRepartidorPago.set(repCobM, mapCobMes); }
+          mapCobMes.set(formaPago, (mapCobMes.get(formaPago) || 0) + monto);
         }
         // Cuenta corriente: es venta/deuda, no un ingreso cobrado
         // Mercado Pago sin comprobante: no se cuenta hasta que se cargue el comprobante
@@ -4687,7 +4795,7 @@ function fpComputeReportesSnapshot_() {
       const id = fpTrim_(row[0]);
       if (!id) continue;
       const nombre = fpTrim_(row[1]) || id;
-      const stock = fpRound2_(fpToNumber_(fpGetByHeader_(pt, row, 'Stock', (pt.headers || []).length ? (pt.headers.length - 1) : 6), 0));
+      const stock = fpReadStockKg_(pt, row);
       stockByProdId.set(id, stock);
       if (stock < 0) stockNeg.push([nombre, stock]);
     }
@@ -4736,6 +4844,8 @@ function fpComputeReportesSnapshot_() {
   };
   const ventasPorRepartidorPagoDia = buildRepartidorPagoTable_(ventasDiaPorRepartidorPago);
   const ventasPorRepartidorPagoMes = buildRepartidorPagoTable_(ventasMesPorRepartidorPago);
+  const cobrosCcPorRepartidorPagoDia = buildRepartidorPagoTable_(cobrosCcDiaPorRepartidorPago);
+  const cobrosCcPorRepartidorPagoMes = buildRepartidorPagoTable_(cobrosCcMesPorRepartidorPago);
 
   const ventasTipoDia = [['Tipo de venta', 'Total']];
   if (ventasDiaTipo.size) {
@@ -4960,6 +5070,7 @@ function fpComputeReportesSnapshot_() {
     ventasTipoDia,
     ventasTipoMes,
     ventasPorRepartidorPago: { dia: ventasPorRepartidorPagoDia, mes: ventasPorRepartidorPagoMes },
+    cobrosCcPorRepartidorPago: { dia: cobrosCcPorRepartidorPagoDia, mes: cobrosCcPorRepartidorPagoMes },
     ingresosProducto,
     egresosMes,
     ingresosMes,

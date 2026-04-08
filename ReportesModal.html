@@ -207,8 +207,17 @@
       .rep-mov-det-card{
         background:#fff; border-radius:18px; border:1px solid rgba(15,23,42,.10);
         box-shadow:0 24px 64px rgba(15,23,42,.25);
-        width:100%; max-width:min(720px, 96vw); max-height:calc(100vh - 32px);
+        width:100%; max-width:min(880px, 96vw); max-height:calc(100vh - 32px);
         display:flex; flex-direction:column; padding:16px 18px;
+      }
+      .rep-mov-det-loading{
+        display:flex; flex-direction:column; align-items:center; justify-content:center;
+        padding:32px 16px; min-height:160px; gap:12px;
+      }
+      .rep-mov-det-loading .fp-loader{ transform:scale(1.15); }
+      .rep-mov-det-section-title{
+        margin:14px 0 8px; font-size:13px; font-weight:600; color:#0f172a;
+        border-bottom:1px solid rgba(15,23,42,.08); padding-bottom:6px;
       }
       .rep-mov-det-head{
         display:flex; align-items:flex-start; justify-content:space-between; gap:12px;
@@ -223,7 +232,7 @@
         padding:8px 6px; border-bottom:1px solid rgba(15,23,42,.08); text-align:left;
       }
       .rep-mov-det-body th{ color:#64748b; font-weight:600; }
-      .rep-mov-det-kv{ display:grid; grid-template-columns:140px 1fr; gap:6px 12px; margin:8px 0; }
+      .rep-mov-det-kv{ display:grid; grid-template-columns:minmax(160px, 38%) 1fr; gap:6px 12px; margin:8px 0; }
       .rep-mov-det-kv span:first-child{ color:#64748b; font-size:12px; }
       @media (max-width:900px){
         .rep-mov-table .col-fh{ white-space:normal; }
@@ -295,7 +304,7 @@
             <div class="rep-left" style="flex-wrap:nowrap">
               <div class="rep-mode" style="overflow-x:auto">
                 <label class="rep-mode-item">
-                  <input type="radio" name="repMode" value="diario" onchange="onModeChange_(this.value)" />
+                  <input type="radio" name="repMode" value="diario" checked onchange="onModeChange_(this.value)" />
                   <span>Diario</span>
                 </label>
                 <label class="rep-mode-item">
@@ -307,7 +316,7 @@
                   <span>Anual</span>
                 </label>
                 <label class="rep-mode-item">
-                  <input type="radio" name="repMode" value="todos" checked onchange="onModeChange_(this.value)" />
+                  <input type="radio" name="repMode" value="todos" onchange="onModeChange_(this.value)" />
                   <span>Todos</span>
                 </label>
               </div>
@@ -364,6 +373,12 @@
           <div class="fp-title" style="font-size:14px">Ventas por repartidor desglosadas por forma de pago</div>
           <div class="fp-help" style="margin-top:6px">Cuánto vendió cada repartidor en Efectivo, Mercado Pago, Cuenta corriente, etc.</div>
           <div id="tblRepartidorPago" style="margin-top:8px"></div>
+        </div>
+
+        <div class="fp-card rep-section" data-report="cobrosCcPorRepartidorPago">
+          <div class="fp-title" style="font-size:14px">Cobros de cuenta corriente por repartidor</div>
+          <div class="fp-help" style="margin-top:6px">Dinero cobrado a clientes con deuda (registros COB en Pagos), por repartidor asociado al vehículo y forma de pago real. No incluye ventas de mercadería.</div>
+          <div id="tblCobrosCcRepartidorPago" style="margin-top:8px"></div>
         </div>
 
         <div class="fp-card rep-section" data-report="ventasTipoDia">
@@ -585,6 +600,7 @@
         { id:'ventasDia', label:'Ventas del día por forma de pago', mode:'diario' },
         { id:'ventasTipoDia', label:'Ventas del día por tipo', mode:'diario' },
         { id:'ventasPorRepartidorPago', label:'Ventas por repartidor por forma de pago', mode:'diario_mensual' },
+        { id:'cobrosCcPorRepartidorPago', label:'Cobros de cuenta corriente por repartidor', mode:'diario_mensual' },
         { id:'balanceMercaderiaDia', label:'Balance de mercadería (día)', mode:'diario' },
         // Mensual
         { id:'ventasMes', label:'Ventas del mes por forma de pago', mode:'mensual' },
@@ -652,6 +668,11 @@
         }
         if(btnVolver) btnVolver.style.display = 'none';
         showReportsForMode_();
+        try{
+          document.querySelectorAll('input[name="repMode"]').forEach(function(inp){
+            inp.checked = (inp.value === repMode_);
+          });
+        }catch(e){}
       }
 
       function onModeChange_(mode){
@@ -661,6 +682,10 @@
         if (SNAP && SNAP.ventasPorRepartidorPago) {
           var repPagoData = repMode_ === 'diario' ? (SNAP.ventasPorRepartidorPago.dia || []) : (SNAP.ventasPorRepartidorPago.mes || []);
           drawTable('tblRepartidorPago', repPagoData);
+        }
+        if (SNAP && SNAP.cobrosCcPorRepartidorPago) {
+          var cobCcData = repMode_ === 'diario' ? (SNAP.cobrosCcPorRepartidorPago.dia || []) : (SNAP.cobrosCcPorRepartidorPago.mes || []);
+          drawTable('tblCobrosCcRepartidorPago', cobCcData);
         }
       }
 
@@ -733,6 +758,9 @@
         var repPago = d.ventasPorRepartidorPago;
         var repPagoData = repPago ? (repMode_ === 'diario' ? (repPago.dia || []) : (repPago.mes || [])) : [];
         drawTable('tblRepartidorPago', repPagoData);
+        var cobCcRep = d.cobrosCcPorRepartidorPago;
+        var cobCcRepData = cobCcRep ? (repMode_ === 'diario' ? (cobCcRep.dia || []) : (cobCcRep.mes || [])) : [];
+        drawTable('tblCobrosCcRepartidorPago', cobCcRepData);
         drawTable('tblTipoDia', d.ventasTipoDia || []);
         drawTable('tblTipoMes', d.ventasTipoMes || []);
         drawTable('tblIng', d.ingresosProducto || []);
@@ -1023,10 +1051,17 @@
 
       function openRepMovDetalle_(tipo, refId){
         if(!tipo || !refId) return;
+        byId('repMovDetTitle').textContent = 'Cargando detalle…';
+        byId('repMovDetSub').textContent = '';
+        byId('repMovDetBody').innerHTML = '<div class="rep-mov-det-loading"><div class="fp-loader"></div><div class="fp-help" style="text-align:center">Obteniendo datos del movimiento…</div></div>';
+        byId('repMovDetBackdrop').style.display = 'flex';
         repMovDetSetLoading_(true);
         runGs('getMovimientoDetalleReporte', [tipo, refId], function(res){
           repMovDetSetLoading_(false);
           if(!res || !res.data){
+            byId('repMovDetTitle').textContent = 'Detalle del movimiento';
+            byId('repMovDetSub').textContent = '';
+            byId('repMovDetBody').innerHTML = '<div class="fp-help">No se pudo cargar el detalle.</div>';
             showStatus('No se pudo cargar el detalle', 'bad');
             return;
           }
@@ -1038,23 +1073,49 @@
           var h = '';
 
           if(d.tipo === 'VENTA' && d.items){
-            h += '<div class="fp-help" style="margin-bottom:8px">Productos vendidos y stock estimado antes/después de cada línea.</div>';
-            h += '<table><thead><tr><th>Producto</th><th class="num">Cant. (Kg)</th><th class="num">P. unit.</th><th class="num">Total</th><th class="num">Stock antes*</th><th class="num">Stock después*</th></tr></thead><tbody>';
+            h += '<div class="rep-mov-det-kv">';
+            h += '<span>Fecha / hora</span><span>' + escRepMov_(d.fechaHora || '—') + '</span>';
+            h += '<span>Cliente</span><span>' + escRepMov_(d.clienteNombre || d.clienteId || '—') + '</span>';
+            h += '<span>Vehículo</span><span>' + escRepMov_(d.vehiculoLabel || d.vehiculoId || '—') + '</span>';
+            h += '<span>Repartidor</span><span>' + escRepMov_(d.repartidorNombre || '—') + '</span>';
+            h += '<span>Lista de precios</span><span>' + escRepMov_(d.listaPrecioLabel || d.listaPrecio || '—') + '</span>';
+            h += '<span>Forma de pago (en ítems)</span><span>' + escRepMov_(d.formaPagoResumen || '—') + '</span>';
+            h += '<span>Total venta</span><span style="font-weight:600">' + escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(d.total) : String(d.total)) + '</span>';
+            h += '</div>';
+
+            if(d.pagos && d.pagos.length){
+              h += '<div class="rep-mov-det-section-title">Cobros registrados (planilla Pagos)</div>';
+              h += '<table><thead><tr><th>Forma de pago</th><th class="num">Monto</th><th>Comprobante</th></tr></thead><tbody>';
+              var sumPagos = 0;
+              d.pagos.forEach(function(p){
+                var m = Number(p.monto) || 0;
+                sumPagos += m;
+                var cmp = p.comprobante || '';
+                if(cmp === 'PENDIENTE') cmp = 'Pendiente (MP)';
+                h += '<tr><td>' + escRepMov_(p.formaPago) + '</td><td class="num">' + escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(p.monto) : p.monto) + '</td><td style="font-size:11px;word-break:break-all">' + escRepMov_(cmp || '—') + '</td></tr>';
+              });
+              h += '</tbody></table>';
+              h += '<div class="fp-help" style="margin-top:6px">Suma de pagos: ' + escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(sumPagos) : String(sumPagos)) + '</div>';
+            } else {
+              h += '<div class="rep-mov-det-section-title">Cobros</div>';
+              h += '<div class="fp-help">No hay filas en Pagos para esta venta (datos antiguos o venta sin desglose).</div>';
+            }
+
+            h += '<div class="rep-mov-det-section-title">Productos</div>';
+            h += '<table><thead><tr><th>Producto</th><th class="num">Cant. (Kg)</th><th class="num">P. unit.</th><th class="num">Total</th><th class="num">Stock antes</th><th class="num">Stock después</th></tr></thead><tbody>';
             d.items.forEach(function(it){
               h += '<tr><td>' + escRepMov_(it.producto) + '</td><td class="num">' + escRepMov_(String(it.cantidad)) + '</td><td class="num">' + escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(it.precioUnit) : it.precioUnit) + '</td><td class="num">' + escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(it.total) : it.total) + '</td><td class="num">' + escRepMov_(String(it.stockAntes != null ? it.stockAntes : '—')) + '</td><td class="num">' + escRepMov_(String(it.stockDespues != null ? it.stockDespues : '—')) + '</td></tr>';
             });
             h += '</tbody></table>';
-            h += '<div class="fp-help" style="margin-top:8px">* ' + escRepMov_((d.items[0] && d.items[0].notaStock) || '') + '</div>';
           } else if(d.tipo === 'COMPRA' && d.items){
             h += '<div class="rep-mov-det-kv"><span>Proveedor</span><span>' + escRepMov_(d.proveedor || '—') + '</span>';
             h += '<span>Descripción</span><span>' + escRepMov_(d.descripcion || '—') + '</span>';
             h += '<span>Fecha</span><span>' + escRepMov_(d.fechaHora || '') + '</span></div>';
-            h += '<table><thead><tr><th>Producto</th><th class="num">Cant. (Kg)</th><th class="num">Costo/kg</th><th class="num">Total</th><th class="num">Stock antes*</th><th class="num">Stock después*</th></tr></thead><tbody>';
+            h += '<table><thead><tr><th>Producto</th><th class="num">Cant. (Kg)</th><th class="num">Costo/kg</th><th class="num">Total</th><th class="num">Stock antes</th><th class="num">Stock después</th></tr></thead><tbody>';
             d.items.forEach(function(it){
               h += '<tr><td>' + escRepMov_(it.producto) + '</td><td class="num">' + escRepMov_(String(it.cantidad)) + '</td><td class="num">' + escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(it.precioUnit) : it.precioUnit) + '</td><td class="num">' + escRepMov_(typeof formatCurrency === 'function' ? formatCurrency(it.total) : it.total) + '</td><td class="num">' + escRepMov_(String(it.stockAntes)) + '</td><td class="num">' + escRepMov_(String(it.stockDespues)) + '</td></tr>';
             });
             h += '</tbody></table>';
-            h += '<div class="fp-help" style="margin-top:8px">* ' + escRepMov_((d.items[0] && d.items[0].notaStock) || '') + '</div>';
           } else if(d.tipo === 'COBRO_CC'){
             h += '<div class="rep-mov-det-kv">';
             h += '<span>Nº operación (Ref)</span><span>' + escRepMov_(d.operacion || d.refId || refId) + '</span>';
@@ -1079,8 +1140,14 @@
             h = '<div class="fp-help">Sin datos de detalle.</div>';
           }
           body.innerHTML = h;
-          byId('repMovDetBackdrop').style.display = 'flex';
-        }, function(){ repMovDetSetLoading_(false); });
+        }, function(err){
+          repMovDetSetLoading_(false);
+          byId('repMovDetTitle').textContent = 'Detalle del movimiento';
+          byId('repMovDetSub').textContent = '';
+          var msg = (err && err.message) ? String(err.message) : 'Error al cargar el detalle.';
+          byId('repMovDetBody').innerHTML = '<div class="fp-help">' + escRepMov_(msg) + '</div>';
+          if(byId('repMovDetBackdrop').style.display !== 'flex') byId('repMovDetBackdrop').style.display = 'flex';
+        });
       }
       function closeRepMovDetalle_(){
         repMovDetSetLoading_(false);
@@ -1093,8 +1160,8 @@
         }
       });
 
+      applyMode_('diario');
       cargar();
-      applyMode_('todos');
     </script>
   </body>
 </html>
