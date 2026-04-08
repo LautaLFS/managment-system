@@ -3378,6 +3378,24 @@ function uploadComprobanteForm(formObject) {
   }
 }
 
+function uploadComprobanteEncoded(payload) {
+  try {
+    const p = payload || {};
+    const dataBase64 = fpTrim_(p.dataBase64 || '');
+    if (!dataBase64) return fpFail_('Formulario inválido o sin archivo.');
+
+    const mimeType = fpTrim_(p.mimeType || '') || 'application/octet-stream';
+    const nombre = fpTrim_(p.fileName || '') || ('comprobante_' + new Date().getTime());
+    const bytes = Utilities.base64Decode(dataBase64);
+    if (!bytes || !bytes.length) return fpFail_('Formulario inválido o sin archivo.');
+
+    const blob = Utilities.newBlob(bytes, mimeType, nombre);
+    return uploadComprobante(blob, nombre);
+  } catch (e) {
+    return fpFail_(e.message);
+  }
+}
+
 /**
  * Comprobantes Mercado Pago (gestión)
  * - Lista pagos MP (pendientes o todos) desde PAGOS.

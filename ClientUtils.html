@@ -6,6 +6,45 @@
    * - setLoading: overlay con loader
    */
 
+  function fpUploadComprobanteWithReader_(file, options){
+    const o = options || {};
+    if(!file){
+      if(typeof o.onFailure === 'function') o.onFailure(new Error('No se seleccionó archivo'));
+      return;
+    }
+    const safeOrig = String(file.name || 'archivo').replace(/[^\w.\-]+/g,'_');
+    const prefix = String(o.fileNamePrefix || 'comprobante');
+    const fileName = prefix + '_' + Date.now() + '_' + safeOrig;
+    const reader = new FileReader();
+
+    reader.onload = function(){
+      const dataUrl = String(reader.result || '');
+      const m = dataUrl.match(/^data:([^;]*);base64,(.+)$/);
+      if(!m){
+        if(typeof o.onFailure === 'function') o.onFailure(new Error('No se pudo leer el archivo'));
+        return;
+      }
+      google.script.run
+        .withSuccessHandler(function(res){
+          if(typeof o.onSuccess === 'function') o.onSuccess(res);
+        })
+        .withFailureHandler(function(err){
+          if(typeof o.onFailure === 'function') o.onFailure(err);
+        })
+        .uploadComprobanteEncoded({
+          fileName: fileName,
+          mimeType: file.type || 'application/octet-stream',
+          dataBase64: m[2]
+        });
+    };
+
+    reader.onerror = function(){
+      if(typeof o.onFailure === 'function') o.onFailure(new Error('No se pudo leer el archivo'));
+    };
+
+    reader.readAsDataURL(file);
+  }
+
   function runGs(fn, args, onSuccess, onError){
     try{
       google.script.run

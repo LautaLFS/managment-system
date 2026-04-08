@@ -135,6 +135,7 @@
       let CURRENT_VENTA = '';
       let ALL_ITEMS = [];
       let VIEW_MODE = 'pendientes'; // 'pendientes' | 'historial'
+      let UPLOADING_COMPROBANTE = false;
 
       function safeShow_(msg, type){
         const m = String(msg || '');
@@ -204,6 +205,10 @@
       }
 
       function onUploadForVenta_(ventaId){
+        if(UPLOADING_COMPROBANTE){
+          safeShow_('Ya hay un comprobante en subida. Esperá un momento.', 'warn');
+          return;
+        }
         CURRENT_VENTA = String(ventaId || '');
         const inp = document.getElementById('cmpFile');
         if(inp) inp.click();
@@ -221,17 +226,14 @@
             inp.value = '';
             return;
           }
+          UPLOADING_COMPROBANTE = true;
           safeLoading_(true);
           safeShow_('Subiendo comprobante…', 'warn');
-          const hiddenName = document.getElementById('cmpFileName');
-          if(hiddenName){
-            const safeOrig = String(f.name || 'archivo').replace(/[^\w.\-]+/g,'_');
-            hiddenName.value = 'comprobante_' + Date.now() + '_' + safeOrig;
-          }
-          const form = document.getElementById('cmpForm');
-          google.script.run
-            .withSuccessHandler(function(res){
+          fpUploadComprobanteWithReader_(f, {
+            fileNamePrefix: 'comprobante',
+            onSuccess: function(res){
               if(!(res && res.success && res.data && res.data.url)){
+                UPLOADING_COMPROBANTE = false;
                 safeLoading_(false);
                 inp.value = '';
                 safeShow_((res && res.message) ? res.message : 'Error subiendo comprobante', 'bad');
@@ -239,22 +241,25 @@
               }
               const url = res.data.url;
               callGs_('setComprobanteMercadoPago', [CURRENT_VENTA, url], function(){
+                UPLOADING_COMPROBANTE = false;
                 safeLoading_(false);
                 inp.value = '';
                 CURRENT_VENTA = '';
                 safeShow_('Comprobante actualizado', 'ok');
                 cargar();
               }, function(){
+                UPLOADING_COMPROBANTE = false;
                 safeLoading_(false);
                 inp.value = '';
               });
-            })
-            .withFailureHandler(function(err){
+            },
+            onFailure: function(err){
+              UPLOADING_COMPROBANTE = false;
               safeLoading_(false);
               inp.value = '';
               safeShow_((err && err.message) ? err.message : String(err), 'bad');
-            })
-            .uploadComprobanteForm(form);
+            }
+          });
         });
       }
 

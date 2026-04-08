@@ -580,6 +580,7 @@
       };
 
       let comprobanteUrl = '';
+      let comprobanteUploading = false;
       let CART = [];  // [{ProductoID, Cantidad}]
       let payMode = ''; // 'Efectivo' | 'Cheque' | 'Mercado Pago' | 'Mixto'
       let priceTier = 'minorista'; // 'minorista' | 'mayorista' | 'especial' | 'lista'
@@ -587,6 +588,7 @@
       let allowNegativeStock = true;
       let CC_SALDO_BY_CLIENTE = {}; // ClienteID -> saldo (number)
       let MOB_CC_COMPROBANTE_URL = ''; // comprobante MP para cobro c/c desde modal
+      let MOB_CC_COMPROBANTE_UPLOADING = false;
 
       function opt(value, label){
         const o = document.createElement('option');
@@ -926,6 +928,7 @@
                 setMpUiLoaded_(false);
               }
               updateMixtoUi_();
+              byId('mpExtra').style.display = isMercadoPagoIncluded_() ? '' : 'none';
               renderPagos_();
               recalc();
             });
@@ -963,6 +966,10 @@
           showStatus('Seleccioná Mercado Pago para cargar comprobante', 'warn');
           return;
         }
+        if(comprobanteUploading){
+          showStatus('El comprobante se está subiendo. Esperá un momento.', 'warn');
+          return;
+        }
         byId('cmpFile').click();
       }
 
@@ -977,6 +984,16 @@
         }
       }
 
+      function setComprobanteUploading_(on){
+        comprobanteUploading = !!on;
+        const btn = byId('mpUploadBtn');
+        if(btn){
+          btn.disabled = comprobanteUploading;
+          btn.textContent = comprobanteUploading ? 'Subiendo comprobante...' : 'Subir comprobante Mercado Pago';
+        }
+        updateGuardarState_();
+      }
+
       function updateGuardarState_(){
         const btn = byId('btnGuardar');
         if(!btn) return;
@@ -988,7 +1005,7 @@
         const hasPayMode = !!payMode;
         const okMixto = (payMode !== 'Mixto') || (getSelectedPaymentMethods_().length >= 2);
         const hasItems = (CART.length || 0) > 0;
-        const ok = hasItems && hasPayMode && okMixto && diff === 0;
+        const ok = hasItems && hasPayMode && okMixto && diff === 0 && !comprobanteUploading;
         btn.disabled = !ok;
         if(warn){
           // Si no hay productos todavía, ocultamos avisos de pago (sección pagos también está oculta)
@@ -1006,6 +1023,9 @@
           } else if(diff !== 0){
             warn.style.display = '';
             warn.textContent = 'Montos inválidos: falta/sobra ' + formatCurrency(Math.abs(diff)) + ' (editá montos).';
+          } else if(comprobanteUploading){
+            warn.style.display = '';
+            warn.textContent = 'Esperá a que termine la subida del comprobante.';
           } else {
             warn.style.display = 'none';
             warn.textContent = '';
@@ -1170,17 +1190,14 @@
                 return;
               }
 
+              setComprobanteUploading_(true);
               setLoading(true);
               showStatus('Subiendo comprobante…', 'warn');
-              const form = document.getElementById('cmpForm');
-              const hiddenName = document.getElementById('cmpFileName');
-              if(hiddenName){
-                const safeOrig = String(f.name || 'archivo').replace(/[^\w.\-]+/g,'_');
-                hiddenName.value = 'comprobante_' + Date.now() + '_' + safeOrig;
-              }
-              google.script.run
-                .withSuccessHandler(function(res){
+              fpUploadComprobanteWithReader_(f, {
+                fileNamePrefix: 'comprobante',
+                onSuccess: function(res){
                   setLoading(false);
+                  setComprobanteUploading_(false);
                   cmpFile.value = '';
                   if(res && res.success && res.data && res.data.url){
                     comprobanteUrl = res.data.url;
@@ -1189,13 +1206,14 @@
                   }else{
                     showStatus((res && res.message) ? res.message : 'Error subiendo comprobante', 'bad');
                   }
-                })
-                .withFailureHandler(function(err){
+                },
+                onFailure: function(err){
                   setLoading(false);
+                  setComprobanteUploading_(false);
                   cmpFile.value = '';
                   showStatus((err && err.message) ? err.message : String(err), 'bad');
-                })
-                .uploadComprobanteForm(form);
+                }
+              });
             });
           }
 
@@ -1383,6 +1401,7 @@
         if(!payload.Items.length) { showStatus('Agregá al menos 1 producto', 'bad'); return; }
         if(!payMode) { showStatus('Seleccioná forma de pago', 'bad'); return; }
         if(payMode === 'Mixto' && getSelectedPaymentMethods_().length < 2) { showStatus('En Mixto, seleccioná al menos dos métodos', 'bad'); return; }
+        if(comprobanteUploading) { showStatus('Esperá a que termine la subida del comprobante', 'warn'); return; }
         if(!payload.Pagos.length) { showStatus('No se pudo calcular el reparto de pagos', 'bad'); return; }
 
         const total = totalCart_();
@@ -1422,6 +1441,7 @@
           payMode = '';
           renderPagoUI_();
           comprobanteUrl = '';
+          comprobanteUploading = false;
           manualPagos = null;
           setMpUiLoaded_(false);
           recalc();
@@ -1531,7 +1551,9 @@
         byId('mobCcMonto').value = '';
         try{ byId('mobCcFormaPago').value = 'Efectivo'; }catch(e){}
         MOB_CC_COMPROBANTE_URL = '';
+        MOB_CC_COMPROBANTE_UPLOADING = false;
         mobCcSetMpLoaded_(false);
+        mobCcSetUploading_(false);
         mobCcResetMixto_();
         mobCcUpdateMpBox_();
         mobCcUpdateMixtoBox_();
@@ -1711,7 +1733,21 @@
         var st = byId('mobCcMpStatus');
         if(st){ st.textContent = loaded ? 'Comprobante cargado' : 'Sin comprobante'; st.style.background = loaded ? '#dcfce7' : ''; st.style.borderColor = loaded ? '#86efac' : ''; }
       }
-      function mobCcTriggerComprobante(){ byId('mobCcCmpFile').click(); }
+      function mobCcSetUploading_(on){
+        MOB_CC_COMPROBANTE_UPLOADING = !!on;
+        var btn = byId('mobCcMpUploadBtn');
+        if(btn){
+          btn.disabled = MOB_CC_COMPROBANTE_UPLOADING;
+          btn.textContent = MOB_CC_COMPROBANTE_UPLOADING ? 'Subiendo comprobante...' : 'Subir comprobante';
+        }
+        var saveBtn = byId('mobCcSave');
+        if(saveBtn && MOB_CC_COMPROBANTE_UPLOADING) saveBtn.disabled = true;
+        if(!MOB_CC_COMPROBANTE_UPLOADING) updateMobCcSaveState_();
+      }
+      function mobCcTriggerComprobante(){
+        if(MOB_CC_COMPROBANTE_UPLOADING){ showStatus('El comprobante se está subiendo. Esperá un momento.', 'warn'); return; }
+        byId('mobCcCmpFile').click();
+      }
       function mobCcBindCmpFile_(){
         var inp = byId('mobCcCmpFile');
         if(!inp || inp.dataset.bound) return;
@@ -1720,21 +1756,25 @@
           var f = inp.files && inp.files[0];
           if(!f) return;
           if(!getMobCcSelectedMethods_().some(isMobCcMp_)){ showStatus('Seleccioná Mercado Pago para cargar comprobante', 'warn'); inp.value = ''; return; }
+          mobCcSetUploading_(true);
           setLoading(true);
           showStatus('Subiendo comprobante…', 'warn');
-          var form = byId('mobCcCmpForm');
-          var hidden = byId('mobCcCmpFileName');
-          if(hidden) hidden.value = 'cobro_cc_' + Date.now() + '_' + String(f.name||'archivo').replace(/[^\w.\-]+/g,'_');
-          google.script.run.withSuccessHandler(function(res){
-            setLoading(false);
-            inp.value = '';
-            if(res && res.success && res.data && res.data.url){ MOB_CC_COMPROBANTE_URL = res.data.url; mobCcSetMpLoaded_(true); showStatus('Comprobante cargado', 'ok'); }
-            else{ showStatus((res && res.message) || 'Error subiendo comprobante', 'bad'); }
-          }).withFailureHandler(function(err){
-            setLoading(false);
-            inp.value = '';
-            showStatus((err && err.message) || String(err), 'bad');
-          }).uploadComprobanteForm(form);
+          fpUploadComprobanteWithReader_(f, {
+            fileNamePrefix: 'cobro_cc',
+            onSuccess: function(res){
+              setLoading(false);
+              mobCcSetUploading_(false);
+              inp.value = '';
+              if(res && res.success && res.data && res.data.url){ MOB_CC_COMPROBANTE_URL = res.data.url; mobCcSetMpLoaded_(true); showStatus('Comprobante cargado', 'ok'); }
+              else{ showStatus((res && res.message) || 'Error subiendo comprobante', 'bad'); }
+            },
+            onFailure: function(err){
+              setLoading(false);
+              mobCcSetUploading_(false);
+              inp.value = '';
+              showStatus((err && err.message) || String(err), 'bad');
+            }
+          });
         });
       }
       function saveMobCobro(){
@@ -1743,6 +1783,7 @@
         var fp = String(byId('mobCcFormaPago').value||'').trim();
         if(!cid){ showStatus('Seleccioná un cliente', 'bad'); return; }
         if(!vid){ showStatus('Seleccioná un vehículo (pantalla principal o en este formulario)', 'bad'); return; }
+        if(MOB_CC_COMPROBANTE_UPLOADING){ showStatus('Esperá a que termine la subida del comprobante', 'warn'); return; }
         var r;
         try{ r = computeMobCcPagos_(); }catch(e){ r = { ok:false, msg: e.message || 'Datos inválidos', pagos:[] }; }
         if(!r.ok){ showStatus(r.msg || 'Datos inválidos', 'bad'); return; }
