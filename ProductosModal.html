@@ -112,6 +112,10 @@
             <label>Precio de lista</label>
             <input id="PrecioLista" type="text" inputmode="decimal" autocomplete="off" placeholder="$0,00" onkeydown="blockNegativeKey_(event)" oninput="sanitizeMoneyInput_(this); updateGuardarState_()" />
           </div>
+          <div class="fp-col">
+            <label>Stock</label>
+            <input id="Stock" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00 Kg" onkeydown="blockNegativeKey_(event)" oninput="sanitizeKgInput_(this); updateGuardarState_()" />
+          </div>
         </div>
 
         <div class="fp-actions">
@@ -368,8 +372,9 @@
       }
 
       function getStockKg_(){
-        // Stock siempre se establece en 0 para productos nuevos, o se mantiene el actual al editar
-        return null; // Se maneja en guardar()
+        const v = String(byId('Stock') && byId('Stock').value || '').trim();
+        if(v === '') return 0;
+        return parseMoney_(v);
       }
 
       function getPrecioField_(id){
@@ -386,11 +391,12 @@
         const pma = getPrecioField_('PrecioMayorista');
         const pmi = getPrecioField_('PrecioMinorista');
         const pl = getPrecioField_('PrecioLista');
+        const stock = getStockKg_();
         const dup = isNombreDuplicado_();
         updateNombreDupUi_();
-        // Requisito mínimo: nombre + al menos 1 precio cargado (stock siempre es 0 para nuevos)
+        // Requisito mínimo: nombre + al menos 1 precio cargado + stock valido
         const hasAnyPrice = (pe !== null) || (pma !== null) || (pmi !== null) || (pl !== null);
-        const ok = !!nombre && hasAnyPrice && !dup;
+        const ok = !!nombre && hasAnyPrice && stock !== null && !dup;
         btn.disabled = !ok;
       }
 
@@ -401,6 +407,7 @@
         byId('PrecioMayorista').value = '';
         byId('PrecioMinorista').value = '';
         byId('PrecioLista').value = '';
+        byId('Stock').value = '0,00';
         byId('btnEliminar').style.display = 'none';
         showEdit();
         updateGuardarState_();
@@ -420,7 +427,7 @@
         byId('PrecioMayorista').value = formatMoneyPlain_(Math.max(0, Number(pma || 0)));
         byId('PrecioMinorista').value = formatMoneyPlain_(Math.max(0, Number(pmi || 0)));
         byId('PrecioLista').value = formatMoneyPlain_(Math.max(0, Number(pl || 0)));
-        // Stock se mantiene automáticamente al editar (no se muestra en el formulario)
+        byId('Stock').value = formatMoneyPlain_(Math.max(0, Number(p.Stock || 0)));
         byId('btnEliminar').style.display = '';
         showEdit();
         updateGuardarState_();
@@ -467,6 +474,7 @@
         sanitizeMoneyInput_(byId('PrecioMayorista'));
         sanitizeMoneyInput_(byId('PrecioMinorista'));
         sanitizeMoneyInput_(byId('PrecioLista'));
+        sanitizeKgInput_(byId('Stock'));
         updateGuardarState_();
         if(byId('btnGuardar') && byId('btnGuardar').disabled) return;
 
@@ -481,12 +489,10 @@
         const pmi = (pmi0 !== null) ? pmi0 : base;
         const pl = (pl0 !== null) ? pl0 : base;
 
-        // Stock: 0 para productos nuevos, o mantener el actual al editar
-        let stockValue = 0;
-        if(EDIT_ID){
-          // Al editar, mantener el stock actual del producto
-          const p = LIST.find(x => x.ID === EDIT_ID);
-          if(p) stockValue = Number(p.Stock || 0);
+        const stockValue = getStockKg_();
+        if(stockValue === null){
+          showStatus('Ingresá un stock válido', 'bad');
+          return;
         }
 
         const payload = {
@@ -533,6 +539,7 @@
         byId('PrecioMayorista').addEventListener('input', function(){ sanitizeMoneyInput_(byId('PrecioMayorista')); updateGuardarState_(); });
         byId('PrecioMinorista').addEventListener('input', function(){ sanitizeMoneyInput_(byId('PrecioMinorista')); updateGuardarState_(); });
         byId('PrecioLista').addEventListener('input', function(){ sanitizeMoneyInput_(byId('PrecioLista')); updateGuardarState_(); });
+        byId('Stock').addEventListener('input', function(){ sanitizeKgInput_(byId('Stock')); updateGuardarState_(); });
         cargar();
       }catch(e){
         const el = document.getElementById('fpFallback');
