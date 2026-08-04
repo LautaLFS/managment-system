@@ -31,7 +31,7 @@
           <div class="fp-grid" style="margin-top:8px">
             <div class="fp-col">
               <label>Lista de precios</label>
-              <div id="priceTierRadios" class="fp-radios" style="grid-template-columns: 1fr 1fr 1fr;"></div>
+              <div id="priceTierRadios" class="fp-radios" style="grid-template-columns: 1fr 1fr 1fr 1fr 1fr;"></div>
               <div class="fp-help">Elegí qué precio aplicar a toda la venta.</div>
             </div>
           </div>
@@ -242,7 +242,7 @@
       let CC_SALDO_BY_CLIENTE = {}; // ClienteID -> saldo (number)
       let CART = [];   // [{ProductoID, Cantidad}]
       let payMode = ''; // 'Efectivo' | 'Cheque' | 'Mercado Pago' | 'Mixto'
-      let priceTier = 'minorista'; // 'minorista' | 'mayorista' | 'especial' | 'lista'
+      let priceTier = 'minorista'; // 'minorista' | 'mayorista' | 'especial' | 'lista' | 'nueva_lista'
       let comprobanteUrl = '';
       let comprobanteUploading = false;
       let manualPagos = null; // null => reparto automático; o [{FormaPago, Monto}]
@@ -254,7 +254,7 @@
         o.textContent = label;
         // Placeholder: si value es vacío, lo dejamos como opción inválida (gris) y no seleccionable luego.
         if(String(value) === ''){
-          o.disabled = true;
+          // o.disabled = true;
           o.selected = true;
           o.hidden = true; // no mostrar en el dropdown al abrir
         }
@@ -456,6 +456,7 @@
         if(priceTier === 'especial') return 'Especial';
         if(priceTier === 'mayorista') return 'Mayorista';
         if(priceTier === 'lista') return 'Precio de lista';
+        if(priceTier === 'nueva_lista') return 'Nueva Lista';
         return 'Minorista';
       }
 
@@ -466,6 +467,7 @@
         if(tier === 'especial') pu = Number(prod.PrecioEspecial ?? prod.PrecioUnitario ?? 0);
         else if(tier === 'mayorista') pu = Number(prod.PrecioMayorista ?? prod.PrecioUnitario ?? 0);
         else if(tier === 'lista') pu = Number(prod.PrecioLista ?? prod.PrecioMinorista ?? prod.PrecioUnitario ?? 0);
+        else if(tier === 'nueva_lista') pu = Number(prod.PrecioNuevaLista ?? prod.PrecioMinorista ?? prod.PrecioUnitario ?? 0);
         else pu = Number(prod.PrecioMinorista ?? prod.PrecioUnitario ?? 0);
         if(!isFinite(pu) || pu < 0) pu = 0;
         return pu;
@@ -479,6 +481,7 @@
           { v:'mayorista', t:'Mayorista' },
           { v:'especial', t:'Especial' },
           { v:'lista', t:'Precio de lista' },
+          { v:'nueva_lista', t:'Nueva Lista' },
         ];
         box.innerHTML = items.map(it => `
           <label class="fp-radio-item" style="cursor:pointer">

@@ -583,7 +583,7 @@
       let comprobanteUploading = false;
       let CART = [];  // [{ProductoID, Cantidad}]
       let payMode = ''; // 'Efectivo' | 'Cheque' | 'Mercado Pago' | 'Mixto'
-      let priceTier = 'minorista'; // 'minorista' | 'mayorista' | 'especial' | 'lista'
+      let priceTier = 'minorista'; // 'minorista' | 'mayorista' | 'especial' | 'lista' | 'nueva_lista'
       let manualPagos = null; // null => reparto automático; o [{FormaPago, Monto}]
       let allowNegativeStock = true;
       let CC_SALDO_BY_CLIENTE = {}; // ClienteID -> saldo (number)
@@ -1290,6 +1290,7 @@
         if(priceTier === 'especial') return 'Especial';
         if(priceTier === 'mayorista') return 'Mayorista';
         if(priceTier === 'lista') return 'Precio de lista';
+        if(priceTier === 'nueva_lista') return 'Nueva Lista';
         return 'Minorista';
       }
 
@@ -1300,6 +1301,7 @@
         if(tier === 'especial') pu = Number(prod.PrecioEspecial ?? prod.PrecioUnitario ?? 0);
         else if(tier === 'mayorista') pu = Number(prod.PrecioMayorista ?? prod.PrecioUnitario ?? 0);
         else if(tier === 'lista') pu = Number(prod.PrecioLista ?? prod.PrecioMinorista ?? prod.PrecioUnitario ?? 0);
+        else if(tier === 'nueva_lista') pu = Number(prod.PrecioNuevaLista ?? prod.PrecioMinorista ?? prod.PrecioUnitario ?? 0);
         else pu = Number(prod.PrecioMinorista ?? prod.PrecioUnitario ?? 0);
         if(!isFinite(pu) || pu < 0) pu = 0;
         return pu;
@@ -1313,6 +1315,7 @@
           { v:'mayorista', t:'Mayorista' },
           { v:'especial', t:'Especial' },
           { v:'lista', t:'Precio de lista' },
+          { v:'nueva_lista', t:'Nueva Lista' },
         ];
         box.innerHTML = items.map(it => `
           <label class="fp-radio-item" style="cursor:pointer">

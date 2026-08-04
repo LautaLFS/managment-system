@@ -77,6 +77,7 @@
               <th>Mayorista</th>
               <th>Minorista</th>
               <th>Precio de lista</th>
+              <th>Nueva Lista</th>
               <th>Stock</th>
               <th style="width:260px; text-align:right">Acciones</th>
             </tr>
@@ -111,6 +112,10 @@
           <div class="fp-col">
             <label>Precio de lista</label>
             <input id="PrecioLista" type="text" inputmode="decimal" autocomplete="off" placeholder="$0,00" onkeydown="blockNegativeKey_(event)" oninput="sanitizeMoneyInput_(this); updateGuardarState_()" />
+          </div>
+          <div class="fp-col">
+            <label>Nueva Lista</label>
+            <input id="PrecioNuevaLista" type="text" inputmode="decimal" autocomplete="off" placeholder="$0,00" onkeydown="blockNegativeKey_(event)" oninput="sanitizeMoneyInput_(this); updateGuardarState_()" />
           </div>
           <div class="fp-col">
             <label>Stock</label>
@@ -225,6 +230,7 @@
             <td>${formatCurrency(p.PrecioMayorista ?? p.PrecioUnitario ?? 0)}</td>
             <td>${formatCurrency(p.PrecioMinorista ?? p.PrecioUnitario ?? 0)}</td>
             <td>${formatCurrency(p.PrecioLista ?? p.PrecioMinorista ?? p.PrecioUnitario ?? 0)}</td>
+            <td>${formatCurrency(p.PrecioNuevaLista ?? p.PrecioMinorista ?? p.PrecioUnitario ?? 0)}</td>
             <td>${formatKg_(p.Stock || 0)}</td>
             <td style="text-align:right">${acciones}</td>
           `;
@@ -391,11 +397,12 @@
         const pma = getPrecioField_('PrecioMayorista');
         const pmi = getPrecioField_('PrecioMinorista');
         const pl = getPrecioField_('PrecioLista');
+        const pnl = getPrecioField_('PrecioNuevaLista');
         const stock = getStockKg_();
         const dup = isNombreDuplicado_();
         updateNombreDupUi_();
         // Requisito mínimo: nombre + al menos 1 precio cargado + stock valido
-        const hasAnyPrice = (pe !== null) || (pma !== null) || (pmi !== null) || (pl !== null);
+        const hasAnyPrice = (pe !== null) || (pma !== null) || (pmi !== null) || (pl !== null) || (pnl !== null);
         const ok = !!nombre && hasAnyPrice && stock !== null && !dup;
         btn.disabled = !ok;
       }
@@ -407,6 +414,7 @@
         byId('PrecioMayorista').value = '';
         byId('PrecioMinorista').value = '';
         byId('PrecioLista').value = '';
+        byId('PrecioNuevaLista').value = '';
         byId('Stock').value = '0,00';
         byId('btnEliminar').style.display = 'none';
         showEdit();
@@ -423,10 +431,12 @@
         const pma = (p.PrecioMayorista ?? p.PrecioUnitario ?? 0);
         const pmi = (p.PrecioMinorista ?? p.PrecioUnitario ?? 0);
         const pl = (p.PrecioLista ?? p.PrecioMinorista ?? p.PrecioUnitario ?? 0);
+        const pnl = (p.PrecioNuevaLista ?? p.PrecioMinorista ?? p.PrecioUnitario ?? 0);
         byId('PrecioEspecial').value = formatMoneyPlain_(Math.max(0, Number(pe || 0)));
         byId('PrecioMayorista').value = formatMoneyPlain_(Math.max(0, Number(pma || 0)));
         byId('PrecioMinorista').value = formatMoneyPlain_(Math.max(0, Number(pmi || 0)));
         byId('PrecioLista').value = formatMoneyPlain_(Math.max(0, Number(pl || 0)));
+        byId('PrecioNuevaLista').value = formatMoneyPlain_(Math.max(0, Number(pnl || 0)));
         byId('Stock').value = formatMoneyPlain_(Math.max(0, Number(p.Stock || 0)));
         byId('btnEliminar').style.display = '';
         showEdit();
@@ -474,6 +484,7 @@
         sanitizeMoneyInput_(byId('PrecioMayorista'));
         sanitizeMoneyInput_(byId('PrecioMinorista'));
         sanitizeMoneyInput_(byId('PrecioLista'));
+        sanitizeMoneyInput_(byId('PrecioNuevaLista'));
         sanitizeKgInput_(byId('Stock'));
         updateGuardarState_();
         if(byId('btnGuardar') && byId('btnGuardar').disabled) return;
@@ -483,11 +494,13 @@
         const pma0 = getPrecioField_('PrecioMayorista');
         const pmi0 = getPrecioField_('PrecioMinorista');
         const pl0 = getPrecioField_('PrecioLista');
-        const base = (pl0 !== null) ? pl0 : ((pmi0 !== null) ? pmi0 : ((pma0 !== null) ? pma0 : (pe0 !== null ? pe0 : 0)));
+        const pnl0 = getPrecioField_('PrecioNuevaLista');
+        const base = (pnl0 !== null) ? pnl0 : ((pl0 !== null) ? pl0 : ((pmi0 !== null) ? pmi0 : ((pma0 !== null) ? pma0 : (pe0 !== null ? pe0 : 0))));
         const pe = (pe0 !== null) ? pe0 : base;
         const pma = (pma0 !== null) ? pma0 : base;
         const pmi = (pmi0 !== null) ? pmi0 : base;
         const pl = (pl0 !== null) ? pl0 : base;
+        const pnl = (pnl0 !== null) ? pnl0 : base;
 
         const stockValue = getStockKg_();
         if(stockValue === null){
@@ -501,6 +514,7 @@
           PrecioMayorista: Number(pma || 0),
           PrecioMinorista: Number(pmi || 0),
           PrecioLista: Number(pl || 0),
+          PrecioNuevaLista: Number(pnl || 0),
           Stock: stockValue
         };
 
@@ -539,6 +553,7 @@
         byId('PrecioMayorista').addEventListener('input', function(){ sanitizeMoneyInput_(byId('PrecioMayorista')); updateGuardarState_(); });
         byId('PrecioMinorista').addEventListener('input', function(){ sanitizeMoneyInput_(byId('PrecioMinorista')); updateGuardarState_(); });
         byId('PrecioLista').addEventListener('input', function(){ sanitizeMoneyInput_(byId('PrecioLista')); updateGuardarState_(); });
+        byId('PrecioNuevaLista').addEventListener('input', function(){ sanitizeMoneyInput_(byId('PrecioNuevaLista')); updateGuardarState_(); });
         byId('Stock').addEventListener('input', function(){ sanitizeKgInput_(byId('Stock')); updateGuardarState_(); });
         cargar();
       }catch(e){

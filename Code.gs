@@ -56,8 +56,8 @@ const FP_NAMED_RANGES = Object.freeze({
 });
 
 const FP_HEADERS = Object.freeze({
-  // Productos: lista de precios (4 niveles)
-  PRODUCTOS: ['ID', 'Nombre', 'PrecioEspecial', 'PrecioMayorista', 'PrecioMinorista', 'PrecioLista', 'Stock', 'deleted_at'],
+  // Productos: lista de precios (5 niveles)
+  PRODUCTOS: ['ID', 'Nombre', 'PrecioEspecial', 'PrecioMayorista', 'PrecioMinorista', 'PrecioLista', 'PrecioNuevaLista', 'Stock', 'deleted_at'],
   // Clientes: solo ID + Nombre (sin tipo ni descuentos).
   CLIENTES: ['ID', 'Nombre', 'deleted_at'],
   // Repartidores (antes: Vendedores). Ya no se usa Email.
@@ -108,7 +108,7 @@ const FP_DEFAULT_CONFIG = Object.freeze({
 });
 
 // Lista de precios soportada (valor canónico para frontend/backend)
-const FP_PRICE_TIERS = Object.freeze(['minorista', 'mayorista', 'especial', 'lista']);
+const FP_PRICE_TIERS = Object.freeze(['minorista', 'mayorista', 'especial', 'lista', 'nueva_lista']);
 
 function fpNormalizePriceTier_(raw) {
   const s = String(raw ?? '').trim().toLowerCase();
@@ -117,10 +117,12 @@ function fpNormalizePriceTier_(raw) {
   if (s === 'mayorista') return 'mayorista';
   if (s === 'especial') return 'especial';
   if (s === 'lista') return 'lista';
+  if (s === 'nueva_lista') return 'nueva_lista';
   // tolerancias
   if (s === 'normal') return 'minorista';
   const s2 = s.replace(/\s+/g, '');
   if (s2 === 'preciodelista' || s2 === 'precio_lista' || s2 === 'preciolista') return 'lista';
+  if (s2 === 'nuevalista' || s2 === 'precio_nueva_lista' || s2 === 'precionuevalista') return 'nueva_lista';
   return 'minorista';
 }
 
@@ -725,8 +727,8 @@ function fpMigrateProductosToPriceList_(shProductos) {
       const nombre = r[1];
       const precio = fpToNumber_(r[2], 0);
       const stock = fpToNumber_(r[3], 0);
-      // Para no romper comportamiento existente: copiamos el precio viejo a las 4 listas.
-      const row = [id, nombre, precio, precio, precio, precio, stock];
+      // Para no romper comportamiento existente: copiamos el precio viejo a las 5 listas.
+      const row = [id, nombre, precio, precio, precio, precio, precio, stock];
       while (row.length < FP_HEADERS.PRODUCTOS.length) row.push('');
       return row.slice(0, FP_HEADERS.PRODUCTOS.length);
     });
@@ -761,6 +763,37 @@ function fpMigrateProductosAddPrecioLista_(shProductos) {
     if (cPmi <= 0 || cPl <= 0) return;
     const vals = shProductos.getRange(2, cPmi, lastRow - 1, 1).getValues();
     shProductos.getRange(2, cPl, lastRow - 1, 1).setValues(vals);
+  } catch (e) {
+    // No bloquea fpInit
+  }
+}
+
+// Migración suave: si PRODUCTOS tiene 4 listas pero no "PrecioNuevaLista", la agregamos antes de Stock.
+function fpMigrateProductosAddPrecioNuevaLista_(shProductos) {
+  try {
+    if (!shProductos) return;
+    const hdr = shProductos.getRange(1, 1, 1, Math.max(1, shProductos.getLastColumn())).getValues()[0].map(fpTrim_);
+    if (hdr.includes('PrecioNuevaLista')) return;
+    const has4 = hdr.includes('PrecioMinorista') && hdr.includes('PrecioMayorista')
+      && hdr.includes('PrecioEspecial') && hdr.includes('PrecioLista');
+    if (!has4) return;
+    const idxStock0 = hdr.findIndex(h => h === 'Stock'); // 0-based
+    if (idxStock0 < 0) return;
+
+    // Insertar columna antes de Stock
+    shProductos.insertColumnBefore(idxStock0 + 1); // insertColumnBefore: 1-based
+    shProductos.getRange(1, idxStock0 + 1).setValue('PrecioNuevaLista');
+
+    const lastRow = shProductos.getLastRow();
+    if (lastRow < 2) return;
+
+    // Copiar valores desde PrecioMinorista
+    const hdr2 = shProductos.getRange(1, 1, 1, Math.max(1, shProductos.getLastColumn())).getValues()[0].map(fpTrim_);
+    const cPmi = hdr2.findIndex(h => h === 'PrecioMinorista') + 1;
+    const cPnl = hdr2.findIndex(h => h === 'PrecioNuevaLista') + 1;
+    if (cPmi <= 0 || cPnl <= 0) return;
+    const vals = shProductos.getRange(2, cPmi, lastRow - 1, 1).getValues();
+    shProductos.getRange(2, cPnl, lastRow - 1, 1).setValues(vals);
   } catch (e) {
     // No bloquea fpInit
   }
@@ -821,6 +854,7 @@ function fpEnsureProductosSchema_(ss, shProductos) {
     fpRemoveProductosImagenCol_(shProductos);
     fpMigrateProductosToPriceList_(shProductos);
     fpMigrateProductosAddPrecioLista_(shProductos);
+    fpMigrateProductosAddPrecioNuevaLista_(shProductos);
     fpMigrateAddDeletedAtColumn_(shProductos);
     // Asegurar named range con el ancho nuevo
     try { fpSetNamedRange_(ss, FP_NAMED_RANGES.PRODUCTOS, shProductos, FP_TABLE_SIZES.PRODUCTOS_ROWS, FP_HEADERS.PRODUCTOS.length); } catch (e) {}
@@ -1265,6 +1299,7 @@ function listProductos(includeDeletedOpt) {
       const pma = fpToNumber_(fpGetByHeader_(t, row, 'PrecioMayorista', 3));
       const pmi = fpToNumber_(fpGetByHeader_(t, row, 'PrecioMinorista', 4));
       const pl = fpToNumber_(fpGetByHeader_(t, row, 'PrecioLista', 5), pmi);
+      const pnl = fpToNumber_(fpGetByHeader_(t, row, 'PrecioNuevaLista', 6), pmi);
       rows.push({
         ID: id,
         Nombre: row[1],
@@ -1272,6 +1307,7 @@ function listProductos(includeDeletedOpt) {
         PrecioMayorista: pma,
         PrecioMinorista: pmi,
         PrecioLista: pl,
+        PrecioNuevaLista: pnl,
         // Compat: mantener PrecioUnitario como alias del minorista (por si algún frontend viejo lo usa)
         PrecioUnitario: pmi,
         Stock: fpReadStockKg_(t, row),
@@ -1295,6 +1331,7 @@ function addProducto(data) {
     const pma = fpToNumber_(d.PrecioMayorista ?? precioUnit ?? pe ?? 0);
     const pmi = fpToNumber_(d.PrecioMinorista ?? precioUnit ?? pma ?? 0);
     const pl = fpToNumber_(d.PrecioLista ?? precioUnit ?? pmi ?? 0);
+    const pnl = fpToNumber_(d.PrecioNuevaLista ?? precioUnit ?? pmi ?? 0);
     const stock = fpNormStockKg_(d.Stock);
 
     try { fpEnsureProductosSchema_(fpSs_(), fpSs_().getSheetByName(FP_SHEETS.PRODUCTOS)); } catch (e) {}
@@ -1303,7 +1340,7 @@ function addProducto(data) {
     if (emptyIdx < 0) return fpFail_('PRODUCTOS sin espacio. Aumentá FP_TABLE_SIZES.PRODUCTOS_ROWS y re-ejecutá fpInit().');
 
     const id = fpGenId_('PROD');
-    const rowOut = [id, nombre, pe, pma, pmi, pl, stock, ''];
+    const rowOut = [id, nombre, pe, pma, pmi, pl, pnl, stock, ''];
     while (rowOut.length < FP_HEADERS.PRODUCTOS.length) rowOut.push('');
     fpWriteRowAt_(t.range, emptyIdx, rowOut.slice(0, FP_HEADERS.PRODUCTOS.length));
     refreshReportes();
@@ -1329,18 +1366,20 @@ function updateProducto(id, data) {
     const curPma = fpToNumber_(fpGetByHeader_(t, current, 'PrecioMayorista', 3));
     const curPmi = fpToNumber_(fpGetByHeader_(t, current, 'PrecioMinorista', 4));
     const curPl = fpToNumber_(fpGetByHeader_(t, current, 'PrecioLista', 5), curPmi);
+    const curPnl = fpToNumber_(fpGetByHeader_(t, current, 'PrecioNuevaLista', 6), curPmi);
     const curStock = fpReadStockKg_(t, current);
 
     const pe = fpToNumber_(d.PrecioEspecial ?? (precioUnit !== null ? precioUnit : curPe));
     const pma = fpToNumber_(d.PrecioMayorista ?? (precioUnit !== null ? precioUnit : curPma));
     const pmi = fpToNumber_(d.PrecioMinorista ?? (precioUnit !== null ? precioUnit : curPmi));
     const pl = fpToNumber_(d.PrecioLista ?? (precioUnit !== null ? precioUnit : curPl));
+    const pnl = fpToNumber_(d.PrecioNuevaLista ?? (precioUnit !== null ? precioUnit : curPnl));
     const stock = fpNormStockKg_(d.Stock !== undefined && d.Stock !== null ? d.Stock : curStock);
 
     if (!nombre) return fpFail_('Nombre es obligatorio.');
     const dIdx = fpGetDeletedAtIndex_(t.headers || []);
     const delVal = dIdx >= 0 ? fpTrim_(current[dIdx]) : '';
-    const rowOut = [fpTrim_(id), nombre, pe, pma, pmi, pl, stock];
+    const rowOut = [fpTrim_(id), nombre, pe, pma, pmi, pl, pnl, stock];
     while (rowOut.length < FP_HEADERS.PRODUCTOS.length) rowOut.push('');
     if (dIdx >= 0 && rowOut.length > dIdx) rowOut[dIdx] = delVal;
     fpWriteRowAt_(t.range, rowIdx, rowOut.slice(0, FP_HEADERS.PRODUCTOS.length));
@@ -2132,10 +2171,11 @@ function registrarVenta(data) {
         (tier === 'especial') ? 'PrecioEspecial'
         : (tier === 'mayorista') ? 'PrecioMayorista'
         : (tier === 'lista') ? 'PrecioLista'
+        : (tier === 'nueva_lista') ? 'PrecioNuevaLista'
         : 'PrecioMinorista';
       let pu = fpToNumber_(fpGetByHeader_(prodTable, row, headerByTier, null), NaN);
-      // Fallbacks: si no hay precio lista, caemos a minorista; y finalmente legacy
-      if (tier === 'lista' && (!Number.isFinite(pu) || pu <= 0)) {
+      // Fallbacks: si no hay precio lista/nueva lista, caemos a minorista; y finalmente legacy
+      if ((tier === 'lista' || tier === 'nueva_lista') && (!Number.isFinite(pu) || pu <= 0)) {
         pu = fpToNumber_(fpGetByHeader_(prodTable, row, 'PrecioMinorista', 4), NaN);
       }
       if (!Number.isFinite(pu) || pu <= 0) pu = fpToNumber_(fpGetByHeader_(prodTable, row, 'PrecioMinorista', 4), NaN);
@@ -4137,7 +4177,8 @@ function getMovimientoDetalleReporte(tipo, refId) {
         (tierRaw === 'especial') ? 'Especial'
           : (tierRaw === 'mayorista') ? 'Mayorista'
             : (tierRaw === 'lista') ? 'Precio de lista'
-              : 'Minorista';
+              : (tierRaw === 'nueva_lista') ? 'Nueva Lista'
+                : 'Minorista';
       const formaPagoResumen = fpTrim_(firstR[7]);
 
       let clienteNombre = clienteIdV;
@@ -4456,8 +4497,8 @@ function fpDefaultReportesSnapshot_() {
       ['Sin datos', 0],
     ],
     ventasTipoPorMes: [
-      ['Mes', 'Minorista', 'Mayorista', 'Especial', 'Precio de lista'],
-      ['Sin datos', 0, 0, 0, 0],
+      ['Mes', 'Minorista', 'Mayorista', 'Especial', 'Precio de lista', 'Nueva Lista'],
+      ['Sin datos', 0, 0, 0, 0, 0],
     ],
     egresosCategoriaMes: [
       ['Categoría', 'Egreso (mes)'],
@@ -4707,6 +4748,7 @@ function fpComputeReportesSnapshot_() {
         (tier === 'especial') ? 'Especial'
         : (tier === 'mayorista') ? 'Mayorista'
         : (tier === 'lista') ? 'Precio de lista'
+        : (tier === 'nueva_lista') ? 'Nueva Lista'
         : 'Minorista';
       if (dia === today) ventasDiaTipo.set(tierLabel, (ventasDiaTipo.get(tierLabel) || 0) + total);
 
@@ -4867,9 +4909,9 @@ function fpComputeReportesSnapshot_() {
 
   const ventasTipoDia = [['Tipo de venta', 'Total']];
   if (ventasDiaTipo.size) {
-    // Orden fijo: Minorista, Mayorista, Especial, Precio de lista
-    const order = ['Minorista', 'Mayorista', 'Especial', 'Precio de lista'];
-    // Siempre mostramos los 4 (si hubo ventas en el día), aunque alguno sea 0
+    // Orden fijo: Minorista, Mayorista, Especial, Precio de lista, Nueva Lista
+    const order = ['Minorista', 'Mayorista', 'Especial', 'Precio de lista', 'Nueva Lista'];
+    // Siempre mostramos los 5 (si hubo ventas en el día), aunque alguno sea 0
     order.forEach(k => ventasTipoDia.push([k, ventasDiaTipo.get(k) || 0]));
     Array.from(ventasDiaTipo.entries()).forEach(([k, v]) => {
       if (!order.includes(k)) ventasTipoDia.push([k, v]);
@@ -4880,8 +4922,8 @@ function fpComputeReportesSnapshot_() {
 
   const ventasTipoMes = [['Tipo de venta', 'Total']];
   if (ventasMesTipo.size) {
-    const order = ['Minorista', 'Mayorista', 'Especial', 'Precio de lista'];
-    // Siempre mostramos los 4 (si hubo ventas en el mes), aunque alguno sea 0
+    const order = ['Minorista', 'Mayorista', 'Especial', 'Precio de lista', 'Nueva Lista'];
+    // Siempre mostramos los 5 (si hubo ventas en el mes), aunque alguno sea 0
     order.forEach(k => ventasTipoMes.push([k, ventasMesTipo.get(k) || 0]));
     Array.from(ventasMesTipo.entries()).forEach(([k, v]) => {
       if (!order.includes(k)) ventasTipoMes.push([k, v]);
@@ -4971,7 +5013,7 @@ function fpComputeReportesSnapshot_() {
   }
 
   // Ventas por mes por tipo (histórico)
-  const ventasTipoPorMesTbl = [['Mes', 'Minorista', 'Mayorista', 'Especial', 'Precio de lista']];
+  const ventasTipoPorMesTbl = [['Mes', 'Minorista', 'Mayorista', 'Especial', 'Precio de lista', 'Nueva Lista']];
   if (allMonths.size) {
     Array.from(allMonths.values())
       .sort((a, b) => {
@@ -4989,10 +5031,11 @@ function fpComputeReportesSnapshot_() {
           tm.get('Mayorista') || 0,
           tm.get('Especial') || 0,
           tm.get('Precio de lista') || 0,
+          tm.get('Nueva Lista') || 0,
         ]);
       });
   } else {
-    ventasTipoPorMesTbl.push(['Sin datos', 0, 0, 0, 0]);
+    ventasTipoPorMesTbl.push(['Sin datos', 0, 0, 0, 0, 0]);
   }
 
   const egresosCategoriaMes = [['Categoría', 'Egreso (mes)']];

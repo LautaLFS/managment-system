@@ -1,7 +1,7 @@
-## Avícola Baccaro (Google Apps Script + Google Sheets)
+## Avícola López (Google Apps Script + Google Sheets)
 
 Sistema financiero/contable basado en Google Sheets con:
-- **Modales internos** (PC/web) desde el menú **“Avícola Baccaro”**
+- **Modales internos** (PC/web) desde el menú **“Avícola López”**
 - **Web‑App** para **móvil** (`?app=mobile`) y **dashboard** (solo admin)
 - **CRUD** de Productos/Clientes/Repartidores/Vehículos (baja lógica: columna `deleted_at`, sin borrar filas)
 - **AuditLog**: registro de desactivaciones/restauraciones (hoja `AuditLog`)
@@ -24,7 +24,7 @@ Sistema financiero/contable basado en Google Sheets con:
 2. Extensiones → Apps Script.
 3. Pegá todos los archivos del repo (o copiá/creá cada archivo con el mismo nombre).
 4. Volvé a la hoja y recargá (para que ejecute `onOpen`).
-5. Menú **Avícola Baccaro** → **Inicializar / Reparar (fpInit)**.
+5. Menú **Avícola López** → **Inicializar / Reparar (fpInit)**.
 
 Esto crea/actualiza las hojas:
 `Productos`, `Clientes`, `Repartidores`, `Vehículos`, `Ventas`, `Egresos`, `Configuración`, `Reportes` (oculta), `AuditLog`, etc.
@@ -50,7 +50,7 @@ URLs:
 - Móvil: `WEBAPP_URL?app=mobile`
 
 ### 4) Probar
-- En Sheets: Menú **Avícola Baccaro** → **Productos/Clientes/Vehículos** (cargar datos).
+- En Sheets: Menú **Avícola López** → **Productos/Clientes/Vehículos** (cargar datos).
 - Menú → **Registrar Venta** (valida stock + descuento + forma de pago).
 - Menú → **Registrar Egreso**.
 - Menú → **Reportes**.
