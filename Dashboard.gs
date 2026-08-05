@@ -1,5 +1,5 @@
 /**
- * Avícola Baccaro - Web App / Dashboard
+ * Avícola López - Web App / Dashboard
  * ------------------------------------
  * - doGet(e): rutea entre dashboard (admin) y mobile app (admin + allowlist)
  * - Control de acceso desde Configuración: ADMIN_EMAIL, MOBILE_ALLOWED_EMAILS
@@ -165,7 +165,7 @@ function renderDashboard() {
   const email = fpActiveEmail_();
   if (!fpIsAdmin_(email)) {
     return HtmlService.createTemplateFromFile('AccessDenied').evaluate()
-      .setTitle('Avícola Baccaro - Acceso denegado');
+      .setTitle('Avícola López - Acceso denegado');
   }
 
   // Dashboard web: usa el mismo layout que el modal de Reportes, pero servido como Web‑App.
@@ -173,7 +173,7 @@ function renderDashboard() {
   const tpl = HtmlService.createTemplateFromFile('Dashboard');
 
   return tpl.evaluate()
-    .setTitle('Avícola Baccaro -- Dashboard')
+    .setTitle('Avícola López -- Dashboard')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
@@ -251,7 +251,7 @@ function renderMobileApp() {
   const email = fpActiveEmail_();
   if (!fpIsMobileAllowed_(email)) {
     return HtmlService.createTemplateFromFile('MobileAccessDenied').evaluate()
-      .setTitle('Avícola Baccaro - Acceso denegado');
+      .setTitle('Avícola López - Acceso denegado');
   }
 
   const tpl = HtmlService.createTemplateFromFile('MobileApp');
@@ -407,7 +407,7 @@ function renderMobileDebug_() {
 
   tpl.diagJson = JSON.stringify(diag, null, 2);
   return tpl.evaluate()
-    .setTitle('Avícola Baccaro - Mobile Debug')
+    .setTitle('Avícola López - Mobile Debug')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
@@ -743,7 +743,7 @@ function exportDashboardPdf() {
 
     // Encabezado (más claro)
     const nowStr = Utilities.formatDate(new Date(), fpTz_(), 'dd/MM/yyyy HH:mm:ss');
-    sh.getRange('A1:K1').merge().setValue('Avícola Baccaro — Dashboard').setFontSize(18).setFontWeight('bold');
+    sh.getRange('A1:K1').merge().setValue('Avícola López — Dashboard').setFontSize(18).setFontWeight('bold');
     sh.getRange('A2:K2').merge().setValue('Generado: ' + nowStr + ' · Admin: ' + email).setFontSize(10).setFontColor('#475569');
 
     // 2) KPI (mes actual)

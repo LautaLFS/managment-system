@@ -1,5 +1,5 @@
 /**
- * Avícola Baccaro - Backend principal (Google Apps Script)
+ * Avícola López - Backend principal (Google Apps Script)
  * --------------------------------------------------------
  * - Base de datos en Google Sheets (1 hoja = 1 tabla)
  * - UI interna (PC/web) mediante modales HtmlService
@@ -388,7 +388,7 @@ function fpEnsurePaymentMethod_(methodName) {
 
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
-  ui.createMenu('Avícola Baccaro')
+  ui.createMenu('Avícola López')
     .addItem('Inicializar / Reparar (fpInit)', 'fpInit')
     .addSeparator()
     .addItem('Registrar Venta', 'openVentaForm')
@@ -1104,43 +1104,43 @@ function fpShowModalFromFile_(fileName, title, width, height) {
 function openVentaForm() {
   // +5% ancho, +10% alto (mejor legibilidad)
   // Altura: +10% adicional
-  fpShowModalFromFile_('VentaForm', 'Avícola Baccaro', 546, 750);
+  fpShowModalFromFile_('VentaForm', 'Avícola López', 546, 750);
 }
 
 function openEgresoForm() {
-  fpShowModalFromFile_('EgresoForm', 'Avícola Baccaro', 520, 560);
+  fpShowModalFromFile_('EgresoForm', 'Avícola López', 520, 560);
 }
 
 function openCompraForm() {
-  fpShowModalFromFile_('CompraForm', 'Avícola Baccaro', 560, 640);
+  fpShowModalFromFile_('CompraForm', 'Avícola López', 560, 640);
 }
 
 function openVentasModal() {
-  fpShowModalFromFile_('VentasModal', 'Avícola Baccaro', 980, 720);
+  fpShowModalFromFile_('VentasModal', 'Avícola López', 980, 720);
 }
 
 function openEgresosModal() {
-  fpShowModalFromFile_('EgresosModal', 'Avícola Baccaro', 980, 720);
+  fpShowModalFromFile_('EgresosModal', 'Avícola López', 980, 720);
 }
 
 function openComprasModal() {
-  fpShowModalFromFile_('ComprasModal', 'Avícola Baccaro', 1020, 720);
+  fpShowModalFromFile_('ComprasModal', 'Avícola López', 1020, 720);
 }
 
 function openProductosModal() {
-  fpShowModalFromFile_('ProductosModal', 'Avícola Baccaro', 900, 620);
+  fpShowModalFromFile_('ProductosModal', 'Avícola López', 900, 620);
 }
 
 function openClientesModal() {
-  fpShowModalFromFile_('ClientesModal', 'Avícola Baccaro', 820, 620);
+  fpShowModalFromFile_('ClientesModal', 'Avícola López', 820, 620);
 }
 
 function openVendedoresModal() {
-  fpShowModalFromFile_('VendedoresModal', 'Avícola Baccaro', 820, 620);
+  fpShowModalFromFile_('VendedoresModal', 'Avícola López', 820, 620);
 }
 
 function openVehiculosModal() {
-  fpShowModalFromFile_('VehiculosModal', 'Avícola Baccaro', 820, 580);
+  fpShowModalFromFile_('VehiculosModal', 'Avícola López', 820, 580);
 }
 
 function openReportesModal() {
@@ -1152,15 +1152,15 @@ function openReportesModal() {
     Logger.log('refreshReportes() exception: ' + e.message);
   }
   // Más alto para aprovechar casi toda la pantalla
-  fpShowModalFromFile_('ReportesModal', 'Avícola Baccaro', 1080, 900);
+  fpShowModalFromFile_('ReportesModal', 'Avícola López', 1080, 900);
 }
 
 function openComprobantesMpModal() {
-  fpShowModalFromFile_('ComprobantesMpModal', 'Avícola Baccaro', 980, 720);
+  fpShowModalFromFile_('ComprobantesMpModal', 'Avícola López', 980, 720);
 }
 
 function openMobileLinkModal() {
-  fpShowModalFromFile_('MobileLink', 'Avícola Baccaro', 760, 320);
+  fpShowModalFromFile_('MobileLink', 'Avícola López', 760, 320);
 }
 
 /** =========================
@@ -3388,7 +3388,7 @@ function uploadComprobante(blob, nombre) {
     if (!blob) return fpFail_('No se recibió archivo.');
     const fileName = fpTrim_(nombre) || ('comprobante_' + new Date().getTime());
 
-    const root = fpEnsureDriveFolder_('Avicola Baccaro');
+    const root = fpEnsureDriveFolder_('Avícola López');
     const folder = fpEnsureDriveFolder_('Comprobantes', root);
 
     const file = folder.createFile(blob).setName(fileName);
@@ -3654,7 +3654,7 @@ function refreshReportes() {
     sh.hideSheet();
 
     // Layout básico
-    sh.getRange(1, 1, 1, 6).setValues([['Avícola Baccaro - Reportes internos', '', '', '', '', '']]);
+    sh.getRange(1, 1, 1, 6).setValues([['Avícola López - Reportes internos', '', '', '', '', '']]);
     sh.getRange(2, 1, 1, 6).setValues([['Última actualización', new Date(), '', '', '', '']]);
 
     // Bloques y rangos auxiliares
